@@ -1,6 +1,9 @@
 output "group_ids" {
   description = "GitLab group IDs keyed by catalog filename"
   value       = { for key, group in gitlab_group.this : key => group.id }
+
+  # Projects that consume these IDs as approvers need the group shares in place first.
+  depends_on = [gitlab_group_share_group.this]
 }
 
 output "runner_tokens" {

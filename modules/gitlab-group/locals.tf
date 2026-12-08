@@ -29,6 +29,20 @@ locals {
     ]) : "${protection.group_key}:${protection.branch}" => protection
   }
 
+  mr_approvals = {
+    for group_key, group in var.groups : group_key => group.mr_approvals
+    if try(group.mr_approvals, null) != null
+  }
+
+  shared_groups = {
+    for share in flatten([
+      for group_key, group in var.groups : [
+        for share in try(group.shared_with_groups, []) :
+        merge(share, { group_key = group_key })
+      ]
+    ]) : "${share.group_key}:${share.group}" => share
+  }
+
   runners = {
     for runner in flatten([
       for group_key, group in var.groups : [

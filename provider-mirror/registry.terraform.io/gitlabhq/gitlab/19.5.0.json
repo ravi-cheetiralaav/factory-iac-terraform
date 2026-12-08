@@ -1,0 +1,10 @@
+{
+  "archives": {
+    "linux_amd64": {
+      "hashes": [
+        "h1:SkTTEtd3EoQgxpBvEwamiJafXXRJ8747dZvdV8SeLHA="
+      ],
+      "url": "terraform-provider-gitlab_19.5.0_linux_amd64.zip"
+    }
+  }
+}

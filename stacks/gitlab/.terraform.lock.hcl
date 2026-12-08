@@ -5,6 +5,7 @@ provider "registry.terraform.io/gitlabhq/gitlab" {
   version     = "19.5.0"
   constraints = ">= 19.5.0, 19.5.0"
   hashes = [
+    "h1:SkTTEtd3EoQgxpBvEwamiJafXXRJ8747dZvdV8SeLHA=",
     "h1:gmvlzeNBs1oz4SjGuHus11reH5bSVt6j8rroZE2lpIg=",
     "zh:0278045a4859a8d2f88a5ae46eeb96b7c0ad6a619a7481e4b582258b3d5b168a",
     "zh:1f5a224ce4f162cd77961367849b53c48a59cc8a9ec2f714f0e70b9e506b223a",

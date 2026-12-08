@@ -14,6 +14,16 @@ resource "terraform_data" "checks" {
 
     precondition {
       condition = alltrue(flatten([
+        for key, group in var.groups : [
+          for share in try(group.shared_with_groups, []) :
+          share.group != key && contains(keys(var.groups), share.group)
+        ]
+      ]))
+      error_message = "Each shared_with_groups entry must reference another group in the catalog."
+    }
+
+    precondition {
+      condition = alltrue(flatten([
         for group in values(var.groups) : [
           for item in try(group.variables, []) :
           contains(nonsensitive(keys(var.variable_values)), try(item.value_ref, ""))

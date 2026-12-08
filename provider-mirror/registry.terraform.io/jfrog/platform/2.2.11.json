@@ -1,0 +1,10 @@
+{
+  "archives": {
+    "linux_amd64": {
+      "hashes": [
+        "h1:pwxTBzX5+Ke2eUWjKQrh9ffECxIlNZx7hVhc6J19euw="
+      ],
+      "url": "terraform-provider-platform_2.2.11_linux_amd64.zip"
+    }
+  }
+}

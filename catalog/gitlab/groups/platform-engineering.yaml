@@ -14,6 +14,14 @@ members:
     access_level: maintainer
   - username: kevin.co
     access_level: maintainer
+variables:
+  - key: JFROG_URL
+    value_ref: jfrog_url
+    description: JFrog Artifactory base URL
+    environment_scope: "*"
+    protected: false
+    masked: false
+    raw: true
 branch_protections:
   - branch: main
     allow_force_push: false

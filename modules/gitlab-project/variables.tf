@@ -8,6 +8,12 @@ variable "namespace_id" {
   type        = number
 }
 
+variable "default_approval_rules" {
+  description = "Approval rules inherited from the owning group catalog entry; same-named rules in the project spec take precedence"
+  type        = any
+  default     = []
+}
+
 variable "user_ids" {
   description = "GitLab user IDs keyed by catalog username"
   type        = map(number)

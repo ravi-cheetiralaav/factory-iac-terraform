@@ -47,6 +47,14 @@ module "project" {
   user_ids        = module.user.user_ids
   variable_values = var.gitlab_variable_values
 
+  default_approval_rules = [
+    for rule in try(local.groups[each.value.group].default_approval_rules, []) :
+    merge(
+      { for key, value in rule : key => value if key != "approver_groups" },
+      { group_ids = [for group in try(rule.approver_groups, []) : tonumber(module.group.group_ids[group])] }
+    )
+  ]
+
   depends_on = [terraform_data.catalog_checks]
 }
 

@@ -156,6 +156,40 @@ tokens are also stored in Terraform state; restrict state access and rotate
 tokens if they are exposed. These resources register runners with GitLab only. They do not provision or
 configure runner machines.
 
+To keep new runner tokens out of Terraform state, use
+[Register-GitLabRunner.ps1](./scripts/Register-GitLabRunner.ps1) instead of
+adding the runner to the Terraform catalog. In PowerShell 7, set `GITLAB_TOKEN`
+and `VAULT_TOKEN` through your local environment, then run:
+
+```powershell
+.\scripts\Register-GitLabRunner.ps1 -Scope group -TargetId 123 -Name build -VaultPath gitlab/runners/build
+```
+
+For Bash, use [register-gitlab-runner.sh](./scripts/register-gitlab-runner.sh)
+with `curl` and `jq` installed and `GITLAB_TOKEN` and `VAULT_TOKEN` exported:
+
+```bash
+bash scripts/register-gitlab-runner.sh group 123 build gitlab/runners/build
+```
+
+The Bash version takes the scope, target ID, name, and Vault path in that order.
+Override its defaults with `GITLAB_URL`, `VAULT_ADDR`, and `VAULT_MOUNT`.
+Both scripts support `VAULT_NAMESPACE` and create runners that accept untagged jobs.
+Do not run with shell tracing (`bash -x` or `set -x`), which exposes tokens.
+
+Replace `123` with your group ID (or use `-Scope project` and a project ID).
+The script defaults to your GitLab and Vault server addresses and the `secret`
+KV v2 mount. Override them with `-GitLabUrl`, `-VaultUrl`, and `-VaultMount`.
+Set `VAULT_NAMESPACE` if needed. Use a GitLab access token with `create_runner`
+scope and permission to create runners in the target group or project, and a
+Vault token allowed to create the destination secret.
+
+The script stores `runner_id` and `token` in Vault without printing the token.
+Each run creates a runner; existing Vault secrets are not overwritten. If the
+Vault write fails, it reports the created runner ID for cleanup or token reset.
+It does not install or configure the runner process. The default server URLs
+use HTTP, which sends credentials unencrypted; use HTTPS where available.
+
 GitLab.com does not allow the provider to create a new top-level group. Create
 the top-level group in GitLab and import it at
 `module.group.gitlab_group.this["platform-engineering"]` before applying, or use a

@@ -11,10 +11,10 @@ locals {
     branch.name => branch
   }
 
-  approval_rules = {
-    for rule in try(var.spec.approval_rules, []) :
-    rule.name => rule
-  }
+  approval_rules = merge(
+    { for rule in var.default_approval_rules : rule.name => rule },
+    { for rule in try(var.spec.approval_rules, []) : rule.name => rule }
+  )
 
   variables = {
     for item in try(var.spec.variables, []) :

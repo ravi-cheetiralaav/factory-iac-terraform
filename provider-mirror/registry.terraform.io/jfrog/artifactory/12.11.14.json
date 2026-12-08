@@ -1,0 +1,10 @@
+{
+  "archives": {
+    "linux_amd64": {
+      "hashes": [
+        "h1:7/jr22mLkAnsf1shADWwPyRoYqhVCbvlFItQU+yQPCE="
+      ],
+      "url": "terraform-provider-artifactory_12.11.14_linux_amd64.zip"
+    }
+  }
+}

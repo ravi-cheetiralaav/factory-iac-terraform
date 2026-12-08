@@ -1,0 +1,10 @@
+{
+  "archives": {
+    "linux_amd64": {
+      "hashes": [
+        "h1:d75YUbcl/akYqVG5ee3pE1bkhlqncSlMRYYNR1A/hy4="
+      ],
+      "url": "terraform-provider-xray_3.1.13_linux_amd64.zip"
+    }
+  }
+}
