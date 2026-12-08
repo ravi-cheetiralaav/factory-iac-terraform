@@ -1,5 +1,5 @@
 locals {
-  package_types = toset(["docker", "generic", "go", "helm", "maven", "npm", "nuget", "pypi"])
+  package_types = toset(["docker", "generic", "go", "helm", "maven", "npm", "nuget", "pypi", "rpm"])
   environments  = toset(["DEV", "PROD"])
 
   repo_layout = {
@@ -11,6 +11,7 @@ locals {
     npm     = "npm-default"
     nuget   = "nuget-default"
     pypi    = "simple-default"
+    rpm     = "simple-default"
   }
 
   project_key                = var.spec.key
@@ -47,14 +48,14 @@ locals {
       permissions = try(group.permissions, [])
       members = distinct(concat(
         try(group.members, []),
-        [for user in var.spec.users : user.name if contains(try(user.groups, []), group.name)],
+        [for user in try(var.spec.users, []) : user.name if contains(try(user.groups, []), group.name)],
         [for account in var.spec.service_accounts : account.name if contains(try(account.groups, []), group.name)],
       ))
     }
   }
 
   users = {
-    for user in var.spec.users :
+    for user in try(var.spec.users, []) :
     user.name => {
       name   = user.name
       email  = user.email
@@ -80,7 +81,7 @@ locals {
   }
 
   shared_repositories = {
-    for repo in var.spec.shared_repositories :
+    for repo in concat(try(var.spec.shared_repositories, []), var.extra_shared_repositories) :
     repo.key => {
       key       = repo.key
       read_only = try(repo.read_only, true)
@@ -105,7 +106,7 @@ locals {
   }
 
   virtual_repositories = {
-    for repo in var.spec.virtual_repositories :
+    for repo in try(var.spec.virtual_repositories, []) :
     repo.name => {
       name                          = repo.name
       key                           = "${var.spec.key}-${repo.name}"

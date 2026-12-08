@@ -1,0 +1,7 @@
+name: Code Examples
+path: code-examples
+group: engineering-standards
+description: Reference implementations and sample code
+visibility_level: private
+initialize_with_readme: true
+archive_on_destroy: true

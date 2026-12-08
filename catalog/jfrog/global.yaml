@@ -1,210 +1,211 @@
-# Global catalog for the self-hosted GDC Artifactory.
-# Local repositories only. Package types and Xray watches follow
-# JFrog_required_repositories/jfrog-repos.yaml.
-# Terraform providers and Ansible collections are generic repositories.
-# npm and pypi repositories exist. Watches for those two are not created yet.
-# anonymous_read is set on trusted locals only. Quarantine stays closed.
+# Global catalog. Names end in -tf so this apply creates new objects beside
+# the quarantine, trusted, group, and Xray objects already on the server.
+# Local repositories only. Anonymous read is set on trusted locals only.
 
 local_repositories:
-  - name: docker-quarantine-local
+  - name: docker-quarantine-local-tf
     package_type: docker
     description: Quarantine Docker images
     xray_index: true
-  - name: docker-trusted-local
+  - name: docker-trusted-local-tf
     package_type: docker
     description: Trusted Docker images after Xray pass
     xray_index: true
     anonymous_read: true
 
-  - name: helm-quarantine-local
+  - name: helm-quarantine-local-tf
     package_type: helm
     description: Quarantine Helm charts
     xray_index: true
-  - name: helm-trusted-local
+  - name: helm-trusted-local-tf
     package_type: helm
     description: Trusted Helm charts after Xray pass
     xray_index: true
     anonymous_read: true
 
-  - name: maven-quarantine-local
+  - name: maven-quarantine-local-tf
     package_type: maven
     description: Quarantine Maven artifacts
     xray_index: true
-  - name: maven-trusted-local
+  - name: maven-trusted-local-tf
     package_type: maven
     description: Trusted Maven artifacts after Xray pass
     xray_index: true
     anonymous_read: true
 
-  - name: npm-quarantine-local
+  - name: npm-quarantine-local-tf
     package_type: npm
     description: Quarantine npm packages
     xray_index: true
-  - name: npm-trusted-local
+  - name: npm-trusted-local-tf
     package_type: npm
     description: Trusted npm packages after Xray pass
     xray_index: true
     anonymous_read: true
 
-  - name: nuget-quarantine-local
+  - name: nuget-quarantine-local-tf
     package_type: nuget
     description: Quarantine NuGet packages
     xray_index: true
-  - name: nuget-trusted-local
+  - name: nuget-trusted-local-tf
     package_type: nuget
     description: Trusted NuGet packages after Xray pass
     xray_index: true
     anonymous_read: true
 
-  - name: pypi-quarantine-local
+  - name: pypi-quarantine-local-tf
     package_type: pypi
     description: Quarantine PyPI packages
     xray_index: true
-  - name: pypi-trusted-local
+  - name: pypi-trusted-local-tf
     package_type: pypi
     description: Trusted PyPI packages after Xray pass
     xray_index: true
     anonymous_read: true
 
-  - name: generic-quarantine-local
+  - name: generic-quarantine-local-tf
     package_type: generic
     description: Quarantine generic files
     xray_index: true
-  - name: generic-trusted-local
+  - name: generic-trusted-local-tf
     package_type: generic
     description: Trusted generic files after Xray pass
     xray_index: true
     anonymous_read: true
 
-  - name: terraform-quarantine-local
+  - name: terraform-quarantine-local-tf
     package_type: generic
     description: Quarantine Terraform providers
     xray_index: true
-  - name: terraform-trusted-local
+  - name: terraform-trusted-local-tf
     package_type: generic
     description: Trusted Terraform providers after Xray pass
     xray_index: true
     anonymous_read: true
 
-  - name: ansible-quarantine-local
+  - name: ansible-quarantine-local-tf
     package_type: generic
     description: Quarantine Ansible collections and roles
     xray_index: true
-  - name: ansible-trusted-local
+  - name: ansible-trusted-local-tf
     package_type: generic
     description: Trusted Ansible collections and roles after Xray pass
     xray_index: true
     anonymous_read: true
 
 groups:
-  - name: jfrog-intake-publishers
+  - name: jfrog-intake-publishers-tf
     description: Upload packages and images into quarantine repositories
-  - name: jfrog-artifact-readers
+  - name: jfrog-artifact-readers-tf
     description: Read packages and images from trusted repositories
-  - name: jfrog-platform-admins
+  - name: jfrog-platform-admins-tf
     description: Full manage and promote across quarantine and trusted repositories
+  - name: jfrog-platform-owners
+    description: GitLab platform owners. Quarantine and trusted repositories. Not the instance admins.
 
 users:
-  - name: gdc.admin
-    email: gdc.admin@example.com
-    groups: [jfrog-platform-admins]
-  - name: gdc.reader
-    email: gdc.reader@example.com
-    groups: [jfrog-artifact-readers]
+  - name: gdc.admin-tf
+    email: gdc.admin-tf@example.com
+    groups: [jfrog-platform-admins-tf]
+  - name: gdc.reader-tf
+    email: gdc.reader-tf@example.com
+    groups: [jfrog-artifact-readers-tf]
 
 service_accounts:
-  - name: jfrog-intake-sa
-    email: jfrog-intake-sa@example.com
-    groups: [jfrog-intake-publishers]
-  - name: jfrog-promote-sa
-    email: jfrog-promote-sa@example.com
-    groups: [jfrog-platform-admins]
-  - name: jfrog-ci-reader
-    email: jfrog-ci-reader@example.com
-    groups: [jfrog-artifact-readers]
+  - name: jfrog-intake-sa-tf
+    email: jfrog-intake-sa-tf@example.com
+    groups: [jfrog-intake-publishers-tf]
+  - name: jfrog-promote-sa-tf
+    email: jfrog-promote-sa-tf@example.com
+    groups: [jfrog-platform-admins-tf]
+  - name: jfrog-ci-reader-tf
+    email: jfrog-ci-reader-tf@example.com
+    groups: [jfrog-artifact-readers-tf]
 
 permissions:
-  - name: jfrog-quarantine-publishers
+  - name: jfrog-quarantine-publishers-tf
     repositories:
-      - docker-quarantine-local
-      - helm-quarantine-local
-      - maven-quarantine-local
-      - npm-quarantine-local
-      - nuget-quarantine-local
-      - pypi-quarantine-local
-      - generic-quarantine-local
-      - terraform-quarantine-local
-      - ansible-quarantine-local
+      - docker-quarantine-local-tf
+      - helm-quarantine-local-tf
+      - maven-quarantine-local-tf
+      - npm-quarantine-local-tf
+      - nuget-quarantine-local-tf
+      - pypi-quarantine-local-tf
+      - generic-quarantine-local-tf
+      - terraform-quarantine-local-tf
+      - ansible-quarantine-local-tf
     groups:
-      - name: jfrog-intake-publishers
+      - name: jfrog-intake-publishers-tf
         permissions: [READ, WRITE, ANNOTATE]
 
-  - name: jfrog-trusted-readers
+  - name: jfrog-trusted-readers-tf
     repositories:
-      - docker-trusted-local
-      - helm-trusted-local
-      - maven-trusted-local
-      - npm-trusted-local
-      - nuget-trusted-local
-      - pypi-trusted-local
-      - generic-trusted-local
-      - terraform-trusted-local
-      - ansible-trusted-local
+      - docker-trusted-local-tf
+      - helm-trusted-local-tf
+      - maven-trusted-local-tf
+      - npm-trusted-local-tf
+      - nuget-trusted-local-tf
+      - pypi-trusted-local-tf
+      - generic-trusted-local-tf
+      - terraform-trusted-local-tf
+      - ansible-trusted-local-tf
     groups:
-      - name: jfrog-artifact-readers
+      - name: jfrog-artifact-readers-tf
         permissions: [READ]
 
-  - name: jfrog-platform-admins
+  - name: jfrog-platform-admins-tf
     repositories:
-      - docker-quarantine-local
-      - docker-trusted-local
-      - helm-quarantine-local
-      - helm-trusted-local
-      - maven-quarantine-local
-      - maven-trusted-local
-      - npm-quarantine-local
-      - npm-trusted-local
-      - nuget-quarantine-local
-      - nuget-trusted-local
-      - pypi-quarantine-local
-      - pypi-trusted-local
-      - generic-quarantine-local
-      - generic-trusted-local
-      - terraform-quarantine-local
-      - terraform-trusted-local
-      - ansible-quarantine-local
-      - ansible-trusted-local
+      - docker-quarantine-local-tf
+      - docker-trusted-local-tf
+      - helm-quarantine-local-tf
+      - helm-trusted-local-tf
+      - maven-quarantine-local-tf
+      - maven-trusted-local-tf
+      - npm-quarantine-local-tf
+      - npm-trusted-local-tf
+      - nuget-quarantine-local-tf
+      - nuget-trusted-local-tf
+      - pypi-quarantine-local-tf
+      - pypi-trusted-local-tf
+      - generic-quarantine-local-tf
+      - generic-trusted-local-tf
+      - terraform-quarantine-local-tf
+      - terraform-trusted-local-tf
+      - ansible-quarantine-local-tf
+      - ansible-trusted-local-tf
     groups:
-      - name: jfrog-platform-admins
+      - name: jfrog-platform-admins-tf
+        permissions: [READ, WRITE, ANNOTATE, DELETE, MANAGE]
+      - name: jfrog-platform-owners
         permissions: [READ, WRITE, ANNOTATE, DELETE, MANAGE]
 
 xray:
   policies:
-    - name: gdc-security-critical
+    - name: gdc-security-critical-tf
       description: Block download of Critical vulnerabilities only
       min_severity: Critical
-    - name: gdc-malicious-packages
+    - name: gdc-malicious-packages-tf
       description: Block download of known malicious packages
       malicious_package: true
   watches:
-    - name: watch-nuget-quarantine
-      repositories: [nuget-quarantine-local]
-      policies: [gdc-security-critical, gdc-malicious-packages]
-    - name: watch-maven-quarantine
-      repositories: [maven-quarantine-local]
-      policies: [gdc-security-critical, gdc-malicious-packages]
-    - name: watch-terraform-quarantine
-      repositories: [terraform-quarantine-local]
-      policies: [gdc-security-critical, gdc-malicious-packages]
-    - name: watch-ansible-quarantine
-      repositories: [ansible-quarantine-local]
-      policies: [gdc-security-critical, gdc-malicious-packages]
-    - name: watch-generic-quarantine
-      repositories: [generic-quarantine-local]
-      policies: [gdc-security-critical, gdc-malicious-packages]
-    - name: watch-docker-quarantine
-      repositories: [docker-quarantine-local]
-      policies: [gdc-security-critical, gdc-malicious-packages]
-    - name: watch-helm-quarantine
-      repositories: [helm-quarantine-local]
-      policies: [gdc-security-critical, gdc-malicious-packages]
+    - name: watch-nuget-quarantine-tf
+      repositories: [nuget-quarantine-local-tf]
+      policies: [gdc-security-critical-tf, gdc-malicious-packages-tf]
+    - name: watch-maven-quarantine-tf
+      repositories: [maven-quarantine-local-tf]
+      policies: [gdc-security-critical-tf, gdc-malicious-packages-tf]
+    - name: watch-terraform-quarantine-tf
+      repositories: [terraform-quarantine-local-tf]
+      policies: [gdc-security-critical-tf, gdc-malicious-packages-tf]
+    - name: watch-ansible-quarantine-tf
+      repositories: [ansible-quarantine-local-tf]
+      policies: [gdc-security-critical-tf, gdc-malicious-packages-tf]
+    - name: watch-generic-quarantine-tf
+      repositories: [generic-quarantine-local-tf]
+      policies: [gdc-security-critical-tf, gdc-malicious-packages-tf]
+    - name: watch-docker-quarantine-tf
+      repositories: [docker-quarantine-local-tf]
+      policies: [gdc-security-critical-tf, gdc-malicious-packages-tf]
+    - name: watch-helm-quarantine-tf
+      repositories: [helm-quarantine-local-tf]
+      policies: [gdc-security-critical-tf, gdc-malicious-packages-tf]

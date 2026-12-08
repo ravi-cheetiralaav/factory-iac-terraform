@@ -113,6 +113,22 @@ resource "artifactory_local_nuget_repository" "this" {
   }
 }
 
+resource "artifactory_local_rpm_repository" "this" {
+  for_each = local.locals_by_type["rpm"]
+
+  key                      = each.value.key
+  description              = each.value.description != "" ? each.value.description : null
+  repo_layout_ref          = local.repo_layout["rpm"]
+  xray_index               = each.value.xray_index
+  archive_browsing_enabled = each.value.archive_browsing_enabled
+  project_environments     = [each.value.environment]
+  yum_root_depth           = 0
+
+  lifecycle {
+    ignore_changes = [project_key]
+  }
+}
+
 resource "artifactory_local_pypi_repository" "this" {
   for_each = local.locals_by_type["pypi"]
 
@@ -138,6 +154,7 @@ locals {
     { for name, repo in artifactory_local_npm_repository.this : name => repo.key },
     { for name, repo in artifactory_local_nuget_repository.this : name => repo.key },
     { for name, repo in artifactory_local_pypi_repository.this : name => repo.key },
+    { for name, repo in artifactory_local_rpm_repository.this : name => repo.key },
   )
 }
 

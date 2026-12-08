@@ -1,0 +1,7 @@
+name: NSOC Management
+path: nsoc-management
+description: Network and security operations
+parent_group: platform-engineering
+archive_on_destroy: true
+member_groups:
+  - group: nsoc-management

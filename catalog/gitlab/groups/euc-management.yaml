@@ -1,0 +1,7 @@
+name: EUC Management
+path: euc-management
+description: End user computing management
+parent_group: platform-engineering
+archive_on_destroy: true
+member_groups:
+  - group: euc-management

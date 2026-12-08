@@ -1,0 +1,34 @@
+# Roster only. Not a GitLab group.
+members:
+  - username: coby.zbornik-l
+    access_level: maintainer
+  - username: prakash.k.indorkar-l
+    access_level: maintainer
+  - username: amandeep.bw.singh-l
+    access_level: owner
+  - username: darab.fateh-l
+    access_level: maintainer
+  - username: minhas.dari-l
+    access_level: maintainer
+  - username: tom.willis-l
+    access_level: maintainer
+  - username: pramod.by.kumar-l
+    access_level: maintainer
+  - username: abigail.clark-l
+    access_level: maintainer
+  - username: sourav.f.biswas-l
+    access_level: maintainer
+  - username: venkata.p.chilukuri-l
+    access_level: maintainer
+  - username: troy.a.tapp-l
+    access_level: maintainer
+  - username: heath.steer-l
+    access_level: maintainer
+  - username: kevin.soch-l
+    access_level: maintainer
+  - username: m.m.rahinuzzaman-l
+    access_level: maintainer
+  - username: jamie.lo-l
+    access_level: maintainer
+  - username: amanda.haydaw-l
+    access_level: maintainer

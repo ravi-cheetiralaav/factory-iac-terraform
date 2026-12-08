@@ -1,0 +1,7 @@
+name: Data Fabric Management
+path: data-fabric-management
+description: Data fabric management
+parent_group: platform-engineering
+archive_on_destroy: true
+member_groups:
+  - group: data-fabric-management

@@ -1,0 +1,24 @@
+name: Restricted Business Applications
+path: restricted-business-applications
+description: Restricted business application projects
+parent_group: null
+archive_on_destroy: true
+branch_protections:
+  - branch: main
+    allow_force_push: false
+    allowed_to_push:
+      - access_level: no one
+    allowed_to_merge:
+      - access_level: maintainer
+    allowed_to_unprotect:
+      - access_level: maintainer
+  - branch: release/*
+    allow_force_push: false
+    allowed_to_push:
+      - access_level: no one
+    allowed_to_merge:
+      - access_level: maintainer
+    allowed_to_unprotect:
+      - access_level: maintainer
+member_groups:
+  - group: restricted-business-applications-developers

@@ -1,0 +1,58 @@
+key: icam-management
+display_name: ICAM Management
+description: JFrog project for the icam-management GitLab group
+storage_gib: 50
+block_deployments_on_limit: false
+email_notification: true
+
+admin_privileges:
+  manage_members: true
+  manage_resources: true
+  manage_remote_repository: false
+  index_resources: true
+
+roles:
+  - name: reader
+    environments: [DEV]
+    actions: [READ_REPOSITORY]
+  - name: engineer
+    environments: [DEV]
+    actions: [READ_REPOSITORY, ANNOTATE_REPOSITORY, DEPLOY_CACHE_REPOSITORY]
+
+groups:
+  - name: icam-management-readers
+    description: Read artifacts in icam-management
+    role: reader
+    permissions: [READ]
+  - name: icam-management-writers
+    description: Publish artifacts in icam-management
+    role: engineer
+    permissions: [READ, ANNOTATE, WRITE]
+
+service_accounts:
+  - name: robot-icam-management-read
+    email: robot-icam-management-read@example.com
+    groups: [icam-management-readers]
+  - name: robot-icam-management-write
+    email: robot-icam-management-write@example.com
+    groups: [icam-management-writers]
+
+local_repositories:
+  - name: docker-local
+    package_type: docker
+    environment: DEV
+    description: ICAM Management images
+    xray_index: true
+  - name: generic-local
+    package_type: generic
+    environment: DEV
+    description: ICAM Management generic artifacts
+    xray_index: true
+  - name: rpm-local
+    package_type: rpm
+    environment: DEV
+    description: ICAM Management RPM packages
+    xray_index: true
+
+xray:
+  enabled: true

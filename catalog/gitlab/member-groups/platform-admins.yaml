@@ -1,0 +1,8 @@
+# Roster only. This file does not create a GitLab group.
+# Instance admins. users.yaml sets is_admin on these accounts.
+members:
+  - hamed.tayebi-l-admin
+  - ravi.cheetirala-l-admin
+  - inderdeep.b.singh-l-admin
+  - sasidhara.b.navuluri-l-admin
+  - arun.gaddam-l-admin

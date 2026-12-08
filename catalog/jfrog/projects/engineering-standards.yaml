@@ -1,0 +1,58 @@
+key: engineering-standards
+display_name: Engineering Standards
+description: JFrog project for the engineering-standards GitLab group
+storage_gib: 50
+block_deployments_on_limit: false
+email_notification: true
+
+admin_privileges:
+  manage_members: true
+  manage_resources: true
+  manage_remote_repository: false
+  index_resources: true
+
+roles:
+  - name: reader
+    environments: [DEV]
+    actions: [READ_REPOSITORY]
+  - name: engineer
+    environments: [DEV]
+    actions: [READ_REPOSITORY, ANNOTATE_REPOSITORY, DEPLOY_CACHE_REPOSITORY]
+
+groups:
+  - name: engineering-standards-readers
+    description: Read artifacts in engineering-standards
+    role: reader
+    permissions: [READ]
+  - name: engineering-standards-writers
+    description: Publish artifacts in engineering-standards
+    role: engineer
+    permissions: [READ, ANNOTATE, WRITE]
+
+service_accounts:
+  - name: robot-engineering-standards-read
+    email: robot-engineering-standards-read@example.com
+    groups: [engineering-standards-readers]
+  - name: robot-engineering-standards-write
+    email: robot-engineering-standards-write@example.com
+    groups: [engineering-standards-writers]
+
+local_repositories:
+  - name: docker-local
+    package_type: docker
+    environment: DEV
+    description: Engineering Standards images
+    xray_index: true
+  - name: generic-local
+    package_type: generic
+    environment: DEV
+    description: Engineering Standards generic artifacts
+    xray_index: true
+  - name: rpm-local
+    package_type: rpm
+    environment: DEV
+    description: Engineering Standards RPM packages
+    xray_index: true
+
+xray:
+  enabled: true

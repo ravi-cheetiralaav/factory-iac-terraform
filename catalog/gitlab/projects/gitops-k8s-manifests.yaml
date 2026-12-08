@@ -1,0 +1,7 @@
+name: GitOps K8s Manifests
+path: gitops-k8s-manifests
+group: devsecops
+description: k8s manifest files for fluxcd deployment
+visibility_level: private
+initialize_with_readme: true
+archive_on_destroy: true

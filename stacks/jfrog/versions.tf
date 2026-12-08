@@ -19,4 +19,10 @@ terraform {
       version = "3.1.13"
     }
   }
+
+  # Partial configuration. Values are in environments/factory/backend.hcl.
+  # Credentials come from AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY, which the
+  # plan and apply jobs set from S3_ACCESS_KEY_ID / S3_SECRET_ACCESS_KEY.
+  # Same bucket as terraform-sample. This stack uses its own state key.
+  backend "s3" {}
 }

@@ -3,8 +3,9 @@ variable "users" {
   type = map(object({
     name             = string
     email            = string
-    password_ref     = optional(string)
-    is_admin         = optional(bool, false)
+    password_ref       = optional(string)
+    skip_confirmation  = optional(bool)
+    is_admin           = optional(bool, false)
     projects_limit   = optional(number, 0)
     can_create_group = optional(bool, false)
     is_external      = optional(bool, false)

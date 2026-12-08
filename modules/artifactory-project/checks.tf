@@ -8,6 +8,11 @@ resource "terraform_data" "catalog_checks" {
     }
 
     precondition {
+      condition     = !can(regex("[/\\\\:;|?<>*\"]", local.display_name))
+      error_message = "Project display_name cannot contain / \\ : ; | ? < > * or a double quote."
+    }
+
+    precondition {
       condition     = local.admin_privileges.manage_resources || !local.admin_privileges.manage_remote_repository
       error_message = "admin_privileges.manage_remote_repository requires manage_resources."
     }
@@ -60,6 +65,15 @@ resource "terraform_data" "catalog_checks" {
         ]) && length(role.actions) > 0
       ])
       error_message = "Each role needs at least one action and may only list DEV or PROD until a custom project_environment is added."
+    }
+
+    precondition {
+      condition = alltrue([
+        for role in local.roles : alltrue([
+          for action in role.actions : !contains(["MANAGE_MEMBERS", "MANAGE_RESOURCES"], action)
+        ])
+      ])
+      error_message = "MANAGE_MEMBERS and MANAGE_RESOURCES belong to JFrog's built-in Project Admin role. A custom role cannot carry them."
     }
 
     precondition {

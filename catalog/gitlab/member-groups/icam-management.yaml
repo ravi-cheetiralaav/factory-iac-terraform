@@ -1,0 +1,6 @@
+# Roster only. Not a GitLab group.
+members:
+  - username: justin.isaac-l
+    access_level: owner
+  - username: anish.b.abraham-l
+    access_level: maintainer

@@ -1,0 +1,8 @@
+# Roster only. Not a GitLab group.
+members:
+  - username: jason.garnett-l
+    access_level: maintainer
+  - username: grant.palmer-l
+    access_level: maintainer
+  - username: roy.lahav-l
+    access_level: maintainer

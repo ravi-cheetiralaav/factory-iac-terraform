@@ -2,7 +2,7 @@ resource "gitlab_user_runner" "this" {
   for_each = local.runners
 
   runner_type      = "group_type"
-  group_id         = tonumber(gitlab_group.this[each.value.group_key].id)
+  group_id         = tonumber(local.group_ids[each.value.group_key])
   description      = each.value.description
   tag_list         = toset(try(each.value.tag_list, []))
   untagged         = try(each.value.untagged, false)

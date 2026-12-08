@@ -1,0 +1,7 @@
+name: Data Migration Management
+path: data-migration-management
+description: Data migration management
+parent_group: platform-engineering
+archive_on_destroy: true
+member_groups:
+  - group: data-migration-management

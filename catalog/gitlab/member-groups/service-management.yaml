@@ -1,0 +1,22 @@
+# Roster only. Not a GitLab group.
+members:
+  - username: reymond.keiluhu-l
+    access_level: owner
+  - username: rao.vallabhapurapu-l
+    access_level: maintainer
+  - username: surendra.babu.yerra-l
+    access_level: maintainer
+  - username: s.movva-l
+    access_level: owner
+  - username: jason.j.butterfield-l
+    access_level: maintainer
+  - username: honey.juneja-l
+    access_level: maintainer
+  - username: aditi.kalta-l
+    access_level: maintainer
+  - username: gaurav.b.kashyap-l
+    access_level: maintainer
+  - username: brendan.lee.reinhart-l
+    access_level: maintainer
+  - username: bihag.kashikar-l
+    access_level: maintainer

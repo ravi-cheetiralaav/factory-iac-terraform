@@ -1,8 +1,7 @@
-# Use a state separate from stacks/jfrog.
+# One state for this stack. The live backend is the partial backend "s3" {}
+# block in versions.tf plus environments/factory/backend-gitlab.hcl.
+# Bucket: ami2ytv-bkt-c-fac-tfstate (same bucket as the Artifactory stack).
+# Key:    factory-iac-gitlab/factory/terraform.tfstate
 #
-# terraform {
-#   backend "gcs" {
-#     bucket = "REPLACE_ME"
-#     prefix = "gitlab/platform"
-#   }
-# }
+# Plan and apply map S3_ACCESS_KEY_ID / S3_SECRET_ACCESS_KEY onto the AWS SDK.
+# S3_CA_FILE is the object-storage CA bundle.

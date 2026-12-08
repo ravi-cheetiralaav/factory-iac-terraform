@@ -1,11 +1,13 @@
+# Top-level settings cascade to subgroups and projects. Enabling a prevention
+# here locks the same setting on those projects.
 resource "gitlab_group_level_mr_approvals" "this" {
-  for_each = local.mr_approvals
+  for_each = var.manage_mr_approval_settings ? local.root_groups : {}
 
-  group                                              = tostring(gitlab_group.this[each.key].id)
-  allow_author_approval                              = try(each.value.allow_author_approval, null)
-  allow_committer_approval                           = try(each.value.allow_committer_approval, null)
-  allow_overrides_to_approver_list_per_merge_request = try(each.value.allow_overrides_to_approver_list_per_merge_request, null)
-  require_reauthentication_to_approve                = try(each.value.require_reauthentication_to_approve, null)
-  retain_approvals_on_push                           = try(each.value.retain_approvals_on_push, null)
-  keep_settings_on_destroy                           = try(each.value.keep_settings_on_destroy, null)
+  group                                              = local.group_ids[each.key]
+  allow_author_approval                              = false
+  allow_committer_approval                           = true
+  allow_overrides_to_approver_list_per_merge_request = false
+  retain_approvals_on_push                           = false
+  require_reauthentication_to_approve                = false
+  keep_settings_on_destroy                           = true
 }

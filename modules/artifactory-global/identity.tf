@@ -13,13 +13,21 @@ resource "artifactory_user" "person" {
 
   name                       = each.value.name
   email                      = each.value.email
-  admin                      = false
+  password                   = var.person_password
+  admin                      = each.value.admin
   profile_updatable          = true
   disable_ui_access          = false
   internal_password_disabled = false
 
   lifecycle {
-    ignore_changes = [groups]
+    # password is set on create. A later apply does not send a new one,
+    # so a password changed in JFrog stays as the user left it.
+    ignore_changes = [groups, password]
+
+    precondition {
+      condition     = length(trimspace(var.person_password)) > 0
+      error_message = "person_password must be a non-blank initial password."
+    }
   }
 }
 

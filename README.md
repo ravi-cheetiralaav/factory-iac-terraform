@@ -19,28 +19,27 @@ The Artifactory configuration uses three folders.
 | `modules/` | Leave this alone unless the platform needs a new kind of resource. It turns one YAML file into Artifactory objects. |
 | `stacks/jfrog/` | Run Terraform here. This is the Artifactory state. |
 
-`stacks/jfrog` reads `catalog/jfrog/global.yaml` once, then reads every file in `catalog/jfrog/projects/`. Each of those files becomes one JFrog project.
+`stacks/jfrog` reads `catalog/jfrog/global.yaml` once, then reads every file in `catalog/jfrog/projects/`. Each of those files becomes one JFrog project. `.gitlab-ci.yml` includes the shared Terraform workflow.
 
 ```text
-catalog/jfrog/global.yaml          ->  quarantine and trusted repositories, platform groups, Xray
-catalog/jfrog/projects/lending.yaml ->  the Lending project
-catalog/jfrog/projects/payments.yaml -> the Payments project
+catalog/jfrog/global.yaml                 -> quarantine and trusted repositories, platform groups, Xray
+catalog/jfrog/projects/<project-key>.yaml -> one JFrog project
 ```
 
-A project file is the whole customisation for that project. Payments and Lending already differ: storage quota, repositories, shared trusted repositories, users, and groups. Change the YAML for the project you care about. The module code stays the same.
+One file is one JFrog project. Each project starts with `docker-local`, `generic-local`, and `rpm-local`, a reader group, a writer group, and two robots (`robot-<key>-read` and `robot-<key>-write`). Add a local or a virtual in that file when a project needs one. The module code stays the same.
 
-A global repository key is the name in the YAML, such as `maven-trusted-local`. A project repository key is the project key plus the short name. In `lending.yaml`, `key: lend` and a local named `maven` become `lend-maven`. The virtual repository uses a different short name, `maven-local`, so its key is `lend-maven-local`.
+A global repository key is the name in the YAML, such as `maven-trusted-local-tf`. A project repository key is the project key plus the short name. In `devsecops.yaml`, `key: devsecops` and a local named `docker-local` become `devsecops-docker-local`.
 
 ## What a project file contains
 
-`catalog/jfrog/projects/lending.yaml` is the example to copy.
+`catalog/jfrog/projects/devsecops.yaml` is the example to copy.
 
 - Project name, storage quota, and admin privileges.
-- Four access levels: `reader`, `annotator`, `engineer`, `admin`. They apply to every repository in that project.
-- Groups, people, and one CI robot. `robot-lend-ci` is in `lend-engineers`, and that group has write access, so the robot is how CI uploads to the project locals (`lend-maven`, `lend-generic`).
-- `shared_repositories` lists trusted global repositories. The project module creates a `project_share_repository` for each one, with `read_only: true`. Lending shares `maven-trusted-local` and `generic-trusted-local`. The project can read them. It cannot upload to them.
-- The project's own local repositories, and virtual repositories that combine those locals with the trusted share. The virtual `lend-maven-local` includes `maven` and `maven-trusted-local`. Its default deployment repository is the project local, so a write through the virtual still lands in `lend-maven`.
-- `xray.enabled` is one switch for the whole project. `false` means no Xray watch on that project. It does not pick individual repositories. Indexing is separate: each local repository has its own `xray_index`. Both sample projects leave the project watch off, because a copy into a project comes from trusted, which has already passed quarantine.
+- Two access levels: `reader` and `engineer`. They apply to every repository in that project.
+- Two groups and two robots. `robot-<key>-read` is in `<key>-readers`. `robot-<key>-write` is in `<key>-writers`, and that group has write access, so the write robot is how CI publishes to the project locals.
+- Every project receives the same read-only share of the trusted repositories. The list lives once in `stacks/jfrog/main.tf`. `trusted_repository_suffix` (default `-tf`, also set in `.gitlab-ci.yml`) is appended to each name, so the share is `docker-trusted-local-tf` and the rest of the trusted set. Set the suffix to an empty string when the projects should share the real repositories (`docker-trusted-local`, with no `-tf`). The global catalog still uses the `-tf` names until that file is changed.
+- The project's own local repositories. A virtual repository is optional and is added in the project file when one is needed.
+- `xray.enabled` is one switch for the whole project. `true` puts the critical and malicious-package watches on every repository in that project. Indexing is separate: each local repository has its own `xray_index`.
 
 Promotion from quarantine to trusted stays in the global file. It is a platform action, not a fifth project role.
 
@@ -50,23 +49,23 @@ Promotion from quarantine to trusted stays in the global file. It is a platform 
 
 | Group | Access |
 | --- | --- |
-| `jfrog-intake-publishers` | read, write, annotate on quarantine repositories |
-| `jfrog-artifact-readers` | read on trusted repositories |
-| `jfrog-platform-admins` | read, write, annotate, delete, manage on both |
+| `jfrog-intake-publishers-tf` | read, write, annotate on quarantine repositories |
+| `jfrog-artifact-readers-tf` | read on trusted repositories |
+| `jfrog-platform-admins-tf` | read, write, annotate, delete, manage on both |
 
-People (`users`) and CI accounts (`service_accounts`) are both Artifactory users. The sample creates `gdc.admin`, `gdc.reader`, `jfrog-intake-sa`, `jfrog-promote-sa`, and `jfrog-ci-reader`.
+People (`users`) and CI accounts (`service_accounts`) are both Artifactory users. The sample creates `gdc.admin-tf`, `gdc.reader-tf`, `jfrog-intake-sa-tf`, `jfrog-promote-sa-tf`, and `jfrog-ci-reader-tf`.
 
-Terraform does not keep a password. For a person it creates the user and leaves password login available, but the generated password is not saved in state or shown in an output. Set or reset that password in the UI after apply. For a CI account, UI login and password login are both disabled. After apply, an admin creates an access token for that user in the UI or with the Access API. Terraform does not create the token.
+A person user is created with the initial password from `GITLAB_USER_PASSWORD`. That value is not in git. Terraform stores it in state and sets it when the user is created. Later applies ignore the password, so a change made in JFrog is not put back. JFrog does not force a change on first login. The provider only lets an administrator change a user's password. For a CI account, UI login and password login are both disabled. After apply, an admin creates an access token for that user in the UI or with the Access API. Terraform does not create the token.
 
-Which group an account belongs to is the `groups` list on that account. The module turns those lists into group membership. `jfrog-intake-sa` can upload to quarantine. `jfrog-promote-sa` is a platform admin, so it can copy a package from quarantine to trusted. `jfrog-ci-reader` can read trusted.
+Which group an account belongs to is the `groups` list on that account. The module turns those lists into group membership. `jfrog-intake-sa-tf` can upload to quarantine. `jfrog-promote-sa-tf` is a platform admin, so it can copy a package from quarantine to trusted. `jfrog-ci-reader-tf` can read trusted.
 
-Xray has two policies. `gdc-security-critical` blocks download of Critical findings. `gdc-malicious-packages` blocks known malicious packages. Watches are per repository. The sample attaches them to the quarantine repositories for nuget, maven, terraform, ansible, generic, docker, and helm. npm and pypi repositories are created and indexed, and they have no watch yet. Add or remove a repository from a watch in `catalog/jfrog/global.yaml` under `xray.watches`.
+Xray has two policies. `gdc-security-critical-tf` blocks download of Critical findings. `gdc-malicious-packages-tf` blocks known malicious packages. Watches are per repository. The sample attaches them to the quarantine repositories for nuget, maven, terraform, ansible, generic, docker, and helm. npm and pypi repositories are created and indexed, and they have no watch yet. Add or remove a repository from a watch in `catalog/jfrog/global.yaml` under `xray.watches`.
 
-Anonymous read is on for trusted repositories only. Two settings do that. `anonymous_read: true` on each `*-trusted-local` creates one permission, `global-anonymous-read`, that gives the built-in `anonymous` user read on those repositories. `manage_general_security` and `enable_anonymous_access` in `terraform.tfvars` turn anonymous access on for the platform. Quarantine repositories do not set `anonymous_read`. Project repositories cannot use it. Anyone who can reach the trusted repository URL can download. Upload still needs a user.
+Anonymous read is on for the `-tf` trusted repositories only. Two settings do that. `anonymous_read: true` on each `*-trusted-local-tf` creates one permission, `global-anonymous-read-tf`, that gives the built-in `anonymous` user read on those repositories. `manage_general_security` and `enable_anonymous_access` in `terraform.tfvars` turn anonymous access on for the platform. Quarantine repositories do not set `anonymous_read`. Project repositories cannot use it. Anyone who can reach the trusted repository URL can download. Upload still needs a user.
 
 ## Artifactory state
 
-`stacks/jfrog` is one Terraform state for the sample. One plan sees the global repositories and every project, so a trusted repository and a project that shares it stay in step.
+`stacks/jfrog` is one Terraform state. One plan sees the global repositories and every project, so a trusted repository and a project that shares it stay in step.
 
 Terraform loads every catalog file before it plans. A mistake in one project file stops the whole plan, and nothing is changed. A normal plan also refreshes every resource already in that state.
 
@@ -85,15 +84,22 @@ DEV and PROD are two Artifactory servers that already exist. This repo does not 
 
 ## Apply
 
+A push does not run a pipeline. In GitLab, open Build, Pipelines, Run pipeline, and choose `artifactory` or `gitlab` under Inputs. Apply stays manual inside that pipeline. The two stacks use the same bucket and different state keys: `factory-iac-artifactory/factory/terraform.tfstate` and `factory-iac-gitlab/factory/terraform.tfstate`. Bucket credentials are the `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, and `S3_CA_FILE` CI variables. Set `JFROG_USER` to the admin username and `JFROG_TOKEN` to that user's token. The Artifactory pipeline copies `JFROG_TOKEN` into `JFROG_ACCESS_TOKEN` for the providers.
+
+Local apply, against that same backend:
+
 ```bash
 export JFROG_ACCESS_TOKEN="<token>"
+export AWS_ACCESS_KEY_ID="<s3 access key>"
+export AWS_SECRET_ACCESS_KEY="<s3 secret>"
+export AWS_CA_BUNDLE="<path to gdc-solutions-org-ca-bundle.crt>"
 cd stacks/jfrog
 cp terraform.tfvars.example terraform.tfvars
-terraform init
+terraform init -backend-config=../../environments/factory/backend.hcl
 terraform apply
 ```
 
-Set `jfrog_url` in `terraform.tfvars` to the nginx address of the server you are applying to. The example turns anonymous access on. Keep `manage_general_security` and `enable_anonymous_access` true for that.
+Set `jfrog_url` in `terraform.tfvars` to the nginx address of the server you are applying to. The example turns anonymous access on. Project repositories cannot grant anonymous read.
 
 ## Changing the sample
 
@@ -106,44 +112,63 @@ Set `jfrog_url` in `terraform.tfvars` to the nginx address of the server you are
 The GitLab configuration uses the same catalog-driven pattern in a separate
 Terraform root and state. Each group or subgroup has its own file under
 `catalog/gitlab/groups/`. Set `parent_group` to the filename stem of the parent
-group, or `null` for a top-level group. Each project has a separate file under
-`catalog/gitlab/projects/` and references its owning group by filename stem.
+group, or `null` for a top-level group. `catalog/gitlab/users.yaml` lists the
+lab users. No custom admin roles are defined.
 
 The `gitlab-group` module creates groups and nested subgroups from the group
-YAML files. The stack references that module and the project module. They
-manage direct memberships, group- and project-level branch protections,
-projects, CI/CD variables, and group- or project-scoped runner registrations.
-Runner compute is not provisioned. Install and configure the GitLab Runner
-process separately using the sensitive token output.
+YAML files. Top-level groups protect `main` and `release/*`: nobody can push
+directly, Maintainers can merge and unprotect, and force-push is off. GitLab
+applies that protection to projects in the group and its subgroups, and rejects
+the same API call on a subgroup. Group-level protections require GitLab Premium
+or Ultimate. Runner registration exists in the module and is unused. The project
+catalog creates the four GitLab projects in the picture.
 
-The catalog models the image's hierarchy:
+People who already inherit Owner from `platform-engineering` are also direct
+Owners of `cicd-templates`, `devsecops`, `engineering-standards`, and
+`software-intake`. GitLab rejects a direct membership below the inherited role.
+`catalog/gitlab/users.yaml` creates the accounts. Group files do not list
+people. `catalog/gitlab/member-groups` holds the membership rosters, and each
+group names the roster with `member_groups`. `catalog/gitlab/approvers` holds
+who may approve. Those files are rosters too. They do not create a GitLab group.
+`platform-owners` is the six group Owners. `platform-admins` is the five
+instance-admin accounts. Both rosters are shared by the platform groups, and
+the four platform approver rosters point at them.
 
-* `platform-engineering` (top-level group)
-  * `platform-devsecops`: `DevOps-Tac`, `Bootstrap Scripts`, `Policy-as-code`, and `Compliance-Controls`
-  * `cloud-foundations`: `Platform Iac`, `Environment-Config`, and `Ansible Playbooks`
-  * `cicd-templates`: `gitlab-cicd-templates`
-  * `engineering-knowledge`
-  * `identity-access-management`
-  * `security-operations`: NSOC, Splunk, and security integrations
-  * `observability-platform`: Dynatrace, monitoring, dashboards, and alerting
+The catalog matches the picture:
 
-The GitLab stack includes `moved` blocks that map the earlier group keys to
-these keys, so existing groups are renamed in place instead of being replaced.
+* `platform-engineering` (top-level, no JFrog project)
+  * `devsecops`: GitLab projects `factory-iac` and `ansible-playbooks`
+  * `api-platform-management`
+  * `cloud-foundations`: GitLab project `gdc-server-soe-build`
+  * `cicd-templates`
+  * `engineering-standards`: GitLab projects `engineering-sops` and `code-examples`
+  * `service-management`
+  * `euc-management`
+  * `icam-management`
+  * `nsoc-management`
+  * `software-intake`
+  * `data-fabric-management`
+  * `data-migration-management`
+* `business-applications` (top-level, with a JFrog project)
+* `restricted-business-applications` (top-level, with a JFrog project)
+
+Each subgroup and the two business parents have a JFrog project. `code-examples` does not. The read and write robots stay as two accounts per project.
 
 ### GitLab setup
 
-```bash
-export GITLAB_TOKEN="<token>"
-cd stacks/gitlab
-cp terraform.tfvars.example terraform.tfvars
-terraform init
-terraform plan
-terraform apply
-```
+Run the GitLab stack from Build, Pipelines, Run pipeline, and choose `gitlab`
+under Inputs. State is `factory-iac-gitlab/factory/terraform.tfstate` in
+`ami2ytv-bkt-c-fac-tfstate`.
 
-Set `gitlab_base_url` for a self-managed instance. It must include `/api/v4/`
-and end with a slash. The provider reads authentication from `GITLAB_TOKEN`.
-Use an appropriately privileged service account or personal access token.
+Set these project CI/CD variables in addition to the JFrog and S3 variables:
+
+* `GITLAB_TOKEN`, an `api` token. The user must be Owner of `platform-engineering` to create subgroups, and an instance admin to create the two top-level business groups.
+* `GITLAB_BASE_URL`, the API root including `/api/v4/` and the trailing slash, for example `https://gitlab.example.com/api/v4/`.
+* `GITLAB_USER_PASSWORD`, the initial password for every catalog user. Mask it. Leave Protected unchecked unless the pipeline runs on a protected branch. The pipeline passes it as `gitlab_user_passwords.initial`.
+
+The provider reads `GITLAB_TOKEN`. Before the first GitLab pipeline, put
+`terraform-provider-gitlab_19.5.0_linux_amd64.zip` in `terraform-trusted-local`
+through intake. The Artifactory pipeline does not use that zip.
 
 For CI/CD variables, keep values out of the group and project YAML files.
 Reference each value using `value_ref`, then provide the referenced values in
@@ -156,52 +181,7 @@ tokens are also stored in Terraform state; restrict state access and rotate
 tokens if they are exposed. These resources register runners with GitLab only. They do not provision or
 configure runner machines.
 
-To keep new runner tokens out of Terraform state, use
-[Register-GitLabRunner.ps1](./scripts/Register-GitLabRunner.ps1) instead of
-adding the runner to the Terraform catalog. In PowerShell 7, set `GITLAB_TOKEN`
-and `VAULT_TOKEN` through your local environment, then run:
-
-```powershell
-.\scripts\Register-GitLabRunner.ps1 -Scope group -TargetId 123 -Name build -VaultPath gitlab/runners/build
-```
-
-For Bash, use [register-gitlab-runner.sh](./scripts/register-gitlab-runner.sh)
-with `curl` and `jq` installed and `GITLAB_TOKEN` and `VAULT_TOKEN` exported:
-
-```bash
-bash scripts/register-gitlab-runner.sh group 123 build gitlab/runners/build
-```
-
-The Bash version takes the scope, target ID, name, and Vault path in that order.
-Override its defaults with `GITLAB_URL`, `VAULT_ADDR`, and `VAULT_MOUNT`.
-Both scripts support `VAULT_NAMESPACE` and create runners that accept untagged jobs.
-Do not run with shell tracing (`bash -x` or `set -x`), which exposes tokens.
-
-Replace `123` with your group ID (or use `-Scope project` and a project ID).
-The script defaults to your GitLab and Vault server addresses and the `secret`
-KV v2 mount. Override them with `-GitLabUrl`, `-VaultUrl`, and `-VaultMount`.
-Set `VAULT_NAMESPACE` if needed. Use a GitLab access token with `create_runner`
-scope and permission to create runners in the target group or project, and a
-Vault token allowed to create the destination secret.
-
-The script stores `runner_id` and `token` in Vault without printing the token.
-Each run creates a runner; existing Vault secrets are not overwritten. If the
-Vault write fails, it reports the created runner ID for cleanup or token reset.
-It does not install or configure the runner process. The default server URLs
-use HTTP, which sends credentials unencrypted; use HTTPS where available.
-
-GitLab.com does not allow the provider to create a new top-level group. Create
-the top-level group in GitLab and import it at
-`module.group.gitlab_group.this["platform-engineering"]` before applying, or use a
-self-managed instance where your account can create top-level groups. In this
-catalog, `platform-engineering.yaml` defines the top-level group.
-
-The group and project catalogs protect `main` and `release/*` branches. Both
-allow only Maintainers to push, merge, or unprotect, and disable force-push.
-Project YAML uses `branch_protection_mode: enterprise` for granular
-`allowed_to_*` settings. Group-level protections apply to projects in the group
-and require GitLab Premium or Ultimate. Group and project YAML files can also
-configure CI/CD variables and runners.
+On GitLab.com the provider cannot create a top-level group. This catalog expects a self-managed instance where the token can create `platform-engineering`, `business-applications`, and `restricted-business-applications`. If one of those paths already exists, import it before apply.
 
 The GitLab provider is pinned to version `19.5.0`. See the separate module
 documentation in [modules/gitlab-group/README.md](./modules/gitlab-group/README.md),

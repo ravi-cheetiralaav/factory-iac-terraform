@@ -1,0 +1,7 @@
+name: Engineering SOPs
+path: engineering-sops
+group: engineering-standards
+description: Engineering standard operating procedures
+visibility_level: private
+initialize_with_readme: true
+archive_on_destroy: true

@@ -1,0 +1,7 @@
+name: GDC Server SOE Build
+path: gdc-server-soe-build
+group: cloud-foundations
+description: GDC server SOE build
+visibility_level: private
+initialize_with_readme: true
+archive_on_destroy: true

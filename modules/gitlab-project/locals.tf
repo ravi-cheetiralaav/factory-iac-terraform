@@ -11,10 +11,24 @@ locals {
     branch.name => branch
   }
 
-  approval_rules = merge(
-    { for rule in var.default_approval_rules : rule.name => rule },
-    { for rule in try(var.spec.approval_rules, []) : rule.name => rule }
-  )
+  catalog_approval_rules = {
+    for rule in try(var.spec.approval_rules, []) :
+    rule.name => rule
+  }
+
+  # One approval from the roster, on every protected branch. The map key is
+  # static. User ids are values. A project YAML rule with the same name
+  # replaces this default.
+  default_approval_rules = var.create_default_approval_rule ? {
+    "Required approvers" = {
+      approvals_required                = 1
+      rule_type                         = "regular"
+      user_ids                          = [for name in var.approver_usernames : var.user_ids[name]]
+      applies_to_all_protected_branches = true
+    }
+  } : {}
+
+  approval_rules = merge(local.default_approval_rules, local.catalog_approval_rules)
 
   variables = {
     for item in try(var.spec.variables, []) :

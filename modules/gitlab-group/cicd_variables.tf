@@ -1,9 +1,9 @@
 resource "gitlab_group_variable" "this" {
   for_each = local.variables
 
-  group             = tostring(gitlab_group.this[each.value.group_key].id)
+  group             = tostring(local.group_ids[each.value.group_key])
   key               = each.value.key
-  value             = var.variable_values[each.value.value_ref]
+  value             = each.value.value
   description       = try(each.value.description, null)
   environment_scope = try(each.value.environment_scope, "*")
   variable_type     = try(each.value.variable_type, "env_var")

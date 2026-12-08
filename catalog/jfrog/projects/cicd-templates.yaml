@@ -1,0 +1,58 @@
+key: cicd-templates
+display_name: CICD Templates
+description: JFrog project for the cicd-templates GitLab group
+storage_gib: 50
+block_deployments_on_limit: false
+email_notification: true
+
+admin_privileges:
+  manage_members: true
+  manage_resources: true
+  manage_remote_repository: false
+  index_resources: true
+
+roles:
+  - name: reader
+    environments: [DEV]
+    actions: [READ_REPOSITORY]
+  - name: engineer
+    environments: [DEV]
+    actions: [READ_REPOSITORY, ANNOTATE_REPOSITORY, DEPLOY_CACHE_REPOSITORY]
+
+groups:
+  - name: cicd-templates-readers
+    description: Read artifacts in cicd-templates
+    role: reader
+    permissions: [READ]
+  - name: cicd-templates-writers
+    description: Publish artifacts in cicd-templates
+    role: engineer
+    permissions: [READ, ANNOTATE, WRITE]
+
+service_accounts:
+  - name: robot-cicd-templates-read
+    email: robot-cicd-templates-read@example.com
+    groups: [cicd-templates-readers]
+  - name: robot-cicd-templates-write
+    email: robot-cicd-templates-write@example.com
+    groups: [cicd-templates-writers]
+
+local_repositories:
+  - name: docker-local
+    package_type: docker
+    environment: DEV
+    description: CICD Templates images
+    xray_index: true
+  - name: generic-local
+    package_type: generic
+    environment: DEV
+    description: CICD Templates generic artifacts
+    xray_index: true
+  - name: rpm-local
+    package_type: rpm
+    environment: DEV
+    description: CICD Templates RPM packages
+    xray_index: true
+
+xray:
+  enabled: true

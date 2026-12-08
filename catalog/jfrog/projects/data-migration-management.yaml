@@ -1,0 +1,58 @@
+key: data-migration-management
+display_name: Data Migration Management
+description: JFrog project for the data-migration-management GitLab group
+storage_gib: 50
+block_deployments_on_limit: false
+email_notification: true
+
+admin_privileges:
+  manage_members: true
+  manage_resources: true
+  manage_remote_repository: false
+  index_resources: true
+
+roles:
+  - name: reader
+    environments: [DEV]
+    actions: [READ_REPOSITORY]
+  - name: engineer
+    environments: [DEV]
+    actions: [READ_REPOSITORY, ANNOTATE_REPOSITORY, DEPLOY_CACHE_REPOSITORY]
+
+groups:
+  - name: data-migration-management-readers
+    description: Read artifacts in data-migration-management
+    role: reader
+    permissions: [READ]
+  - name: data-migration-management-writers
+    description: Publish artifacts in data-migration-management
+    role: engineer
+    permissions: [READ, ANNOTATE, WRITE]
+
+service_accounts:
+  - name: robot-data-migration-management-read
+    email: robot-data-migration-management-read@example.com
+    groups: [data-migration-management-readers]
+  - name: robot-data-migration-management-write
+    email: robot-data-migration-management-write@example.com
+    groups: [data-migration-management-writers]
+
+local_repositories:
+  - name: docker-local
+    package_type: docker
+    environment: DEV
+    description: Data Migration Management images
+    xray_index: true
+  - name: generic-local
+    package_type: generic
+    environment: DEV
+    description: Data Migration Management generic artifacts
+    xray_index: true
+  - name: rpm-local
+    package_type: rpm
+    environment: DEV
+    description: Data Migration Management RPM packages
+    xray_index: true
+
+xray:
+  enabled: true

@@ -21,6 +21,19 @@ variable "encryption_policy" {
   default     = "SUPPORTED"
 }
 
+variable "trusted_repository_suffix" {
+  description = "Appended to each trusted repository name shared into projects. -tf selects the test repositories. An empty string selects the real trusted repositories."
+  type        = string
+  default     = "-tf"
+}
+
+variable "jfrog_user_password" {
+  description = "Initial password for every person user. Same value as the GitLab catalog password. Not stored in git. Applied on create only."
+  type        = string
+  sensitive   = true
+  default     = ""
+}
+
 variable "manage_project_permission_targets" {
   description = "Also create a platform_permission on each project's repositories. Project roles are created either way."
   type        = bool

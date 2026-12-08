@@ -1,19 +1,290 @@
-hamed.tayebi:
-  name: Hamed Tayebi
-  email: hamed.tayebi@accenture.com
+abigail.clark-l:
+  name: abigail.clark-l
+  email: abigail.clark-l@lab01.local
+  password_ref: initial
+  is_admin: false
+aditi.kalta-l:
+  name: aditi.kalta-l
+  email: aditi.kalta-l@lab01.local
+  password_ref: initial
+  is_admin: false
+ajay.parasher-l:
+  name: ajay.parasher-l
+  email: ajay.parasher-l@lab01.local
+  password_ref: initial
+  is_admin: false
+amanda.haydaw-l:
+  name: amanda.haydaw-l
+  email: amanda.haydaw-l@lab01.local
+  password_ref: initial
+  is_admin: false
+amandeep.bw.singh-l:
+  name: amandeep.bw.singh-l
+  email: amandeep.bw.singh-l@lab01.local
+  password_ref: initial
+  is_admin: false
+anish.b.abraham-l:
+  name: anish.b.abraham-l
+  email: anish.b.abraham-l@lab01.local
+  password_ref: initial
+  is_admin: false
+anthony.layoun-l:
+  name: anthony.layoun-l
+  email: anthony.layoun-l@lab01.local
+  password_ref: initial
+  is_admin: false
+arun.gaddam-l:
+  name: arun.gaddam-l
+  email: arun.gaddam-l@lab01.local
+  password_ref: initial
+  is_admin: false
+arun.gaddam-l-admin:
+  name: arun.gaddam-l-admin
+  email: arun.gaddam-l-admin@lab01.local
+  password_ref: initial
   is_admin: true
-sasidhara.b.navuluri:
-  name: Sasidhara B Navuluri
-  email: sasidhara.b.navuluri@avanade.com
+atit.mehrotra-l:
+  name: atit.mehrotra-l
+  email: atit.mehrotra-l@lab01.local
+  password_ref: initial
+  is_admin: false
+b.nicrothanonda-l:
+  name: b.nicrothanonda-l
+  email: b.nicrothanonda-l@lab01.local
+  password_ref: initial
+  is_admin: false
+bihag.kashikar-l:
+  name: bihag.kashikar-l
+  email: bihag.kashikar-l@lab01.local
+  password_ref: initial
+  is_admin: false
+brendan.lee.reinhart-l:
+  name: brendan.lee.reinhart-l
+  email: brendan.lee.reinhart-l@lab01.local
+  password_ref: initial
+  is_admin: false
+coby.zbornik-l:
+  name: coby.zbornik-l
+  email: coby.zbornik-l@lab01.local
+  password_ref: initial
+  is_admin: false
+darab.fateh-l:
+  name: darab.fateh-l
+  email: darab.fateh-l@lab01.local
+  password_ref: initial
+  is_admin: false
+deanne.m.regulacion-l:
+  name: deanne.m.regulacion-l
+  email: deanne.m.regulacion-l@lab01.local
+  password_ref: initial
+  is_admin: false
+gaurav.b.kashyap-l:
+  name: gaurav.b.kashyap-l
+  email: gaurav.b.kashyap-l@lab01.local
+  password_ref: initial
+  is_admin: false
+grant.palmer-l:
+  name: grant.palmer-l
+  email: grant.palmer-l@lab01.local
+  password_ref: initial
+  is_admin: false
+hamed.tayebi-l:
+  name: hamed.tayebi-l
+  email: hamed.tayebi-l@lab01.local
+  password_ref: initial
+  is_admin: false
+hamed.tayebi-l-admin:
+  name: hamed.tayebi-l-admin
+  email: hamed.tayebi-l-admin@lab01.local
+  password_ref: initial
   is_admin: true
-arun.gaddam:
-  name: Arun Gaddam
-  email: arun.gaddam@accenture.com
+hannah.richardson-l:
+  name: hannah.richardson-l
+  email: hannah.richardson-l@lab01.local
+  password_ref: initial
+  is_admin: false
+heath.steer-l:
+  name: heath.steer-l
+  email: heath.steer-l@lab01.local
+  password_ref: initial
+  is_admin: false
+honey.juneja-l:
+  name: honey.juneja-l
+  email: honey.juneja-l@lab01.local
+  password_ref: initial
+  is_admin: false
+inderdeep.b.singh-l:
+  name: inderdeep.b.singh-l
+  email: inderdeep.b.singh-l@lab01.local
+  password_ref: initial
+  is_admin: false
+inderdeep.b.singh-l-admin:
+  name: inderdeep.b.singh-l-admin
+  email: inderdeep.b.singh-l-admin@lab01.local
+  password_ref: initial
   is_admin: true
-ravi.cheetirala:
-  name: Ravi Cheetirala
-  email: ravi.cheetirala@accenture.com
+jamie.lo-l:
+  name: jamie.lo-l
+  email: jamie.lo-l@lab01.local
+  password_ref: initial
+  is_admin: false
+jason.garnett-l:
+  name: jason.garnett-l
+  email: jason.garnett-l@lab01.local
+  password_ref: initial
+  is_admin: false
+jason.j.butterfield-l:
+  name: jason.j.butterfield-l
+  email: jason.j.butterfield-l@lab01.local
+  password_ref: initial
+  is_admin: false
+jay.petrusma-l:
+  name: jay.petrusma-l
+  email: jay.petrusma-l@lab01.local
+  password_ref: initial
+  is_admin: false
+justin.isaac-l:
+  name: justin.isaac-l
+  email: justin.isaac-l@lab01.local
+  password_ref: initial
+  is_admin: false
+kevin.co-l:
+  name: kevin.co-l
+  email: kevin.co-l@lab01.local
+  password_ref: initial
+  is_admin: false
+kevin.soch-l:
+  name: kevin.soch-l
+  email: kevin.soch-l@lab01.local
+  password_ref: initial
+  is_admin: false
+laurence.a.yip-l:
+  name: laurence.a.yip-l
+  email: laurence.a.yip-l@lab01.local
+  password_ref: initial
+  is_admin: false
+ludwik.jedrzejowski-l:
+  name: ludwik.jedrzejowski-l
+  email: ludwik.jedrzejowski-l@lab01.local
+  password_ref: initial
+  is_admin: false
+lukas.imbesi-l:
+  name: lukas.imbesi-l
+  email: lukas.imbesi-l@lab01.local
+  password_ref: initial
+  is_admin: false
+m.m.rahinuzzaman-l:
+  name: m.m.rahinuzzaman-l
+  email: m.m.rahinuzzaman-l@lab01.local
+  password_ref: initial
+  is_admin: false
+martin.dempster-l:
+  name: martin.dempster-l
+  email: martin.dempster-l@lab01.local
+  password_ref: initial
+  is_admin: false
+minhas.dari-l:
+  name: minhas.dari-l
+  email: minhas.dari-l@lab01.local
+  password_ref: initial
+  is_admin: false
+murugan.a.rajendran-l:
+  name: murugan.a.rajendran-l
+  email: murugan.a.rajendran-l@lab01.local
+  password_ref: initial
+  is_admin: false
+prakash.k.indorkar-l:
+  name: prakash.k.indorkar-l
+  email: prakash.k.indorkar-l@lab01.local
+  password_ref: initial
+  is_admin: false
+pramod.by.kumar-l:
+  name: pramod.by.kumar-l
+  email: pramod.by.kumar-l@lab01.local
+  password_ref: initial
+  is_admin: false
+rao.vallabhapurapu-l:
+  name: rao.vallabhapurapu-l
+  email: rao.vallabhapurapu-l@lab01.local
+  password_ref: initial
+  is_admin: false
+ravi.cheetirala-l:
+  name: ravi.cheetirala-l
+  email: ravi.cheetirala-l@lab01.local
+  password_ref: initial
+  is_admin: false
+ravi.cheetirala-l-admin:
+  name: ravi.cheetirala-l-admin
+  email: ravi.cheetirala-l-admin@lab01.local
+  password_ref: initial
   is_admin: true
-kevin.co:
-  name: Kevin Co
-  email: kevin.co@accenture.com
+ravi.kurtkoti-l:
+  name: ravi.kurtkoti-l
+  email: ravi.kurtkoti-l@lab01.local
+  password_ref: initial
+  is_admin: false
+reymond.keiluhu-l:
+  name: reymond.keiluhu-l
+  email: reymond.keiluhu-l@lab01.local
+  password_ref: initial
+  is_admin: false
+ritesh.dindyal-l:
+  name: ritesh.dindyal-l
+  email: ritesh.dindyal-l@lab01.local
+  password_ref: initial
+  is_admin: false
+roy.lahav-l:
+  name: roy.lahav-l
+  email: roy.lahav-l@lab01.local
+  password_ref: initial
+  is_admin: false
+s.movva-l:
+  name: s.movva-l
+  email: s.movva-l@lab01.local
+  password_ref: initial
+  is_admin: false
+sasidhara.b.navuluri-l:
+  name: sasidhara.b.navuluri-l
+  email: sasidhara.b.navuluri-l@lab01.local
+  password_ref: initial
+  is_admin: false
+sasidhara.b.navuluri-l-admin:
+  name: sasidhara.b.navuluri-l-admin
+  email: sasidhara.b.navuluri-l-admin@lab01.local
+  password_ref: initial
+  is_admin: true
+semisi.ivarature-l:
+  name: semisi.ivarature-l
+  email: semisi.ivarature-l@lab01.local
+  password_ref: initial
+  is_admin: false
+shane.lim-l:
+  name: shane.lim-l
+  email: shane.lim-l@lab01.local
+  password_ref: initial
+  is_admin: false
+sourav.f.biswas-l:
+  name: sourav.f.biswas-l
+  email: sourav.f.biswas-l@lab01.local
+  password_ref: initial
+  is_admin: false
+surendra.babu.yerra-l:
+  name: surendra.babu.yerra-l
+  email: surendra.babu.yerra-l@lab01.local
+  password_ref: initial
+  is_admin: false
+tom.willis-l:
+  name: tom.willis-l
+  email: tom.willis-l@lab01.local
+  password_ref: initial
+  is_admin: false
+troy.a.tapp-l:
+  name: troy.a.tapp-l
+  email: troy.a.tapp-l@lab01.local
+  password_ref: initial
+  is_admin: false
+venkata.p.chilukuri-l:
+  name: venkata.p.chilukuri-l
+  email: venkata.p.chilukuri-l@lab01.local
+  password_ref: initial
+  is_admin: false

@@ -39,6 +39,14 @@ resource "artifactory_local_helm_repository" "this" {
   repo_layout_ref          = local.repo_layout["helm"]
   xray_index               = each.value.xray_index
   archive_browsing_enabled = each.value.archive_browsing_enabled
+
+  lifecycle {
+    # Artifactory rejects any change to these values after the repository exists.
+    ignore_changes = [
+      force_metadata_name_version,
+      force_non_duplicate_chart,
+    ]
+  }
 }
 
 resource "artifactory_local_maven_repository" "this" {

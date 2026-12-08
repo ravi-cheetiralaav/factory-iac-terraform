@@ -6,13 +6,13 @@ variable "spec" {
 variable "xray_security_policy_name" {
   description = "Critical security policy created by the global catalog."
   type        = string
-  default     = "gdc-security-critical"
+  default     = "gdc-security-critical-tf"
 }
 
 variable "xray_malicious_policy_name" {
   description = "Malicious-package policy created by the global catalog. Empty skips that assignment."
   type        = string
-  default     = "gdc-malicious-packages"
+  default     = "gdc-malicious-packages-tf"
 }
 
 variable "direct_members" {
@@ -20,6 +20,15 @@ variable "direct_members" {
   type = list(object({
     name  = string
     roles = set(string)
+  }))
+  default = []
+}
+
+variable "extra_shared_repositories" {
+  description = "Trusted repositories shared read-only into every project. Supplied once by the stack so the test suffix can be removed in one place."
+  type = list(object({
+    key       = string
+    read_only = bool
   }))
   default = []
 }

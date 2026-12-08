@@ -59,9 +59,12 @@ for prerequisites, optional fields, and token handling.
 
 ### Merge request approval rules
 
-Add `approval_rules` to a project YAML file to require merge request approvals.
-This feature requires GitLab Premium or Ultimate. Projects without
-`approval_rules` are unchanged.
+Set `create_default_approval_rule` to require one approval from the usernames
+in `catalog/gitlab/approvers/<group>-approvers.yaml`. The rule is keyed by the
+static name `Required approvers`. The GitLab stack leaves this off. Approval
+rules require Premium or Ultimate, and this instance is Free. Add `approval_rules` to a
+project YAML file to add another rule, or to replace the default by using the
+name `Required approvers`. This feature requires GitLab Premium or Ultimate.
 
 ```yaml
 approval_rules:

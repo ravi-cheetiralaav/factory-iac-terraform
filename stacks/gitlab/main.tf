@@ -1,10 +1,24 @@
 locals {
-  group_files   = fileset("${path.module}/../../catalog/gitlab/groups", "*.yaml")
-  project_files = fileset("${path.module}/../../catalog/gitlab/projects", "*.yaml")
+  group_files        = fileset("${path.module}/../../catalog/gitlab/groups", "*.yaml")
+  approver_files     = fileset("${path.module}/../../catalog/gitlab/approvers", "*.yaml")
+  member_group_files = fileset("${path.module}/../../catalog/gitlab/member-groups", "*.yaml")
+  project_files      = fileset("${path.module}/../../catalog/gitlab/projects", "*.yaml")
 
-  groups = {
+  org_groups = {
     for file in local.group_files :
     trimsuffix(file, ".yaml") => yamldecode(file("${path.module}/../../catalog/gitlab/groups/${file}"))
+  }
+
+  approver_rosters = {
+    for file in local.approver_files :
+    trimsuffix(file, ".yaml") => yamldecode(file("${path.module}/../../catalog/gitlab/approvers/${file}"))
+  }
+
+  groups = local.org_groups
+
+  member_groups = {
+    for file in local.member_group_files :
+    trimsuffix(file, ".yaml") => yamldecode(file("${path.module}/../../catalog/gitlab/member-groups/${file}"))
   }
 
   projects = {
@@ -12,8 +26,26 @@ locals {
     trimsuffix(file, ".yaml") => yamldecode(file("${path.module}/../../catalog/gitlab/projects/${file}"))
   }
 
-  users       = yamldecode(file("${path.module}/../../catalog/gitlab/users.yaml"))
-  admin_roles = yamldecode(file("${path.module}/../../catalog/gitlab/admin-roles.yaml"))
+  users = {
+    for username, user in yamldecode(file("${path.module}/../../catalog/gitlab/users.yaml")) :
+    username => user
+  }
+
+  admin_roles = {
+    for name, role in yamldecode(file("${path.module}/../../catalog/gitlab/admin-roles.yaml")) :
+    name => role
+  }
+
+  approver_usernames = {
+    for key, roster in local.approver_rosters : key => distinct(concat(
+      [for entry in try(roster.members, []) : try(entry.username, entry)],
+      flatten([
+        for ref in try(roster.rosters, []) : [
+          for entry in try(local.member_groups[ref].members, []) : try(entry.username, entry)
+        ]
+      ])
+    ))
+  }
 }
 
 module "user" {
@@ -32,9 +64,11 @@ moved {
 module "group" {
   source = "../../modules/gitlab-group"
 
-  groups          = local.groups
-  user_ids        = module.user.user_ids
-  variable_values = var.gitlab_variable_values
+  groups                      = local.groups
+  member_groups               = local.member_groups
+  user_ids                    = module.user.user_ids
+  variable_values             = var.gitlab_variable_values
+  manage_mr_approval_settings = false
 }
 
 
@@ -42,18 +76,12 @@ module "project" {
   source   = "../../modules/gitlab-project"
   for_each = local.projects
 
-  spec            = each.value
-  namespace_id    = tonumber(module.group.group_ids[each.value.group])
-  user_ids        = module.user.user_ids
-  variable_values = var.gitlab_variable_values
-
-  default_approval_rules = [
-    for rule in try(local.groups[each.value.group].default_approval_rules, []) :
-    merge(
-      { for key, value in rule : key => value if key != "approver_groups" },
-      { group_ids = [for group in try(rule.approver_groups, []) : tonumber(module.group.group_ids[group])] }
-    )
-  ]
+  spec                         = each.value
+  namespace_id                 = tonumber(module.group.group_ids[each.value.group])
+  approver_usernames           = local.approver_usernames["${each.value.group}-approvers"]
+  create_default_approval_rule = false
+  user_ids                     = module.user.user_ids
+  variable_values              = var.gitlab_variable_values
 
   depends_on = [terraform_data.catalog_checks]
 }

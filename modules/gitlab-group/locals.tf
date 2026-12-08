@@ -1,5 +1,20 @@
 locals {
-  members = {
+  root_groups = {
+    for key, group in var.groups : key => group
+    if try(group.parent_group, null) == null
+  }
+
+  child_groups = {
+    for key, group in var.groups : key => group
+    if try(group.parent_group, null) != null
+  }
+
+  group_ids = merge(
+    { for key, group in gitlab_group.root : key => group.id },
+    { for key, group in gitlab_group.child : key => group.id },
+  )
+
+  inline_members = {
     for member in flatten([
       for group_key, group in var.groups : [
         for member in try(group.members, []) :
@@ -11,6 +26,23 @@ locals {
     ]) : "${member.group_key}:${member.member_key}" => member
   }
 
+  roster_members = {
+    for member in flatten([
+      for group_key, group in var.groups : [
+        for ref in try(group.member_groups, []) : [
+          for entry in try(var.member_groups[try(ref.group, "")].members, []) : {
+            group_key    = group_key
+            username     = try(entry.username, entry)
+            access_level = try(ref.access_level, try(entry.access_level, null))
+            member_key   = "user:${try(entry.username, entry)}"
+          }
+        ]
+      ]
+    ]) : "${member.group_key}:${member.member_key}" => member
+  }
+
+  members = merge(local.inline_members, local.roster_members)
+
   variables = {
     for item in flatten([
       for group_key, group in var.groups : [
@@ -20,27 +52,15 @@ locals {
     ]) : "${item.group_key}:${item.key}:${try(item.environment_scope, "*")}" => item
   }
 
+  # GitLab only accepts group branch protection on a top-level group.
+  # Those rules apply to projects in that group and its subgroups.
   branch_protections = {
     for protection in flatten([
-      for group_key, group in var.groups : [
+      for group_key, group in local.root_groups : [
         for protection in try(group.branch_protections, []) :
         merge(protection, { group_key = group_key })
       ]
     ]) : "${protection.group_key}:${protection.branch}" => protection
-  }
-
-  mr_approvals = {
-    for group_key, group in var.groups : group_key => group.mr_approvals
-    if try(group.mr_approvals, null) != null
-  }
-
-  shared_groups = {
-    for share in flatten([
-      for group_key, group in var.groups : [
-        for share in try(group.shared_with_groups, []) :
-        merge(share, { group_key = group_key })
-      ]
-    ]) : "${share.group_key}:${share.group}" => share
   }
 
   runners = {

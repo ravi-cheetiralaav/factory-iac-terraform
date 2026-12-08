@@ -1,0 +1,7 @@
+name: ICAM Management
+path: icam-management
+description: Identity, credential, and access management
+parent_group: platform-engineering
+archive_on_destroy: true
+member_groups:
+  - group: icam-management

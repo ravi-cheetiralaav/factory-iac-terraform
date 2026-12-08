@@ -33,7 +33,7 @@ resource "platform_permission" "this" {
 resource "platform_permission" "anonymous_read" {
   for_each = length(local.anonymous_repositories) > 0 ? { this = true } : {}
 
-  name = "global-anonymous-read"
+  name = "global-anonymous-read-tf"
 
   artifact = {
     actions = {

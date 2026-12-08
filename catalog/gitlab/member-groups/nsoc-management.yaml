@@ -1,0 +1,14 @@
+# Roster only. Not a GitLab group.
+members:
+  - username: ludwik.jedrzejowski-l
+    access_level: maintainer
+  - username: semisi.ivarature-l
+    access_level: maintainer
+  - username: ritesh.dindyal-l
+    access_level: maintainer
+  - username: shane.lim-l
+    access_level: maintainer
+  - username: martin.dempster-l
+    access_level: maintainer
+  - username: jay.petrusma-l
+    access_level: maintainer

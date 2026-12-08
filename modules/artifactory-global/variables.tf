@@ -15,6 +15,13 @@ variable "enable_anonymous_access" {
   default     = false
 }
 
+variable "person_password" {
+  description = "Initial password for every person user. Applied when the user is created. Later applies ignore it, so a password changed in JFrog is not reset. Stored in Terraform state."
+  type        = string
+  sensitive   = true
+  default     = ""
+}
+
 variable "encryption_policy" {
   description = "Password encryption policy owned by artifactory_general_security. SUPPORTED, REQUIRED, or UNSUPPORTED."
   type        = string

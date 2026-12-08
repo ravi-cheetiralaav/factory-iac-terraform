@@ -46,6 +46,7 @@ locals {
     user.name => {
       name   = user.name
       email  = user.email
+      admin  = try(user.admin, false)
       groups = try(user.groups, [])
     }
   }

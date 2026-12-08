@@ -1,0 +1,10 @@
+name: DevSecOps
+path: devsecops
+description: DevSecOps tooling, policy, and compliance
+parent_group: platform-engineering
+archive_on_destroy: true
+member_groups:
+  - group: platform-owners
+    access_level: owner
+  - group: platform-admins
+    access_level: owner

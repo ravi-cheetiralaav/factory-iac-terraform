@@ -1,0 +1,7 @@
+name: API Platform Management
+path: api-platform-management
+description: API platform management
+parent_group: platform-engineering
+archive_on_destroy: true
+member_groups:
+  - group: api-platform-management

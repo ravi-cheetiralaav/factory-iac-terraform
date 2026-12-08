@@ -1,0 +1,7 @@
+name: Factory Runner Base Image
+path: factory-runner-base-image
+group: devsecops
+description: Factory runner base image
+visibility_level: private
+initialize_with_readme: true
+archive_on_destroy: true

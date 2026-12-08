@@ -1,0 +1,58 @@
+key: nsoc-management
+display_name: NSOC Management
+description: JFrog project for the nsoc-management GitLab group
+storage_gib: 50
+block_deployments_on_limit: false
+email_notification: true
+
+admin_privileges:
+  manage_members: true
+  manage_resources: true
+  manage_remote_repository: false
+  index_resources: true
+
+roles:
+  - name: reader
+    environments: [DEV]
+    actions: [READ_REPOSITORY]
+  - name: engineer
+    environments: [DEV]
+    actions: [READ_REPOSITORY, ANNOTATE_REPOSITORY, DEPLOY_CACHE_REPOSITORY]
+
+groups:
+  - name: nsoc-management-readers
+    description: Read artifacts in nsoc-management
+    role: reader
+    permissions: [READ]
+  - name: nsoc-management-writers
+    description: Publish artifacts in nsoc-management
+    role: engineer
+    permissions: [READ, ANNOTATE, WRITE]
+
+service_accounts:
+  - name: robot-nsoc-management-read
+    email: robot-nsoc-management-read@example.com
+    groups: [nsoc-management-readers]
+  - name: robot-nsoc-management-write
+    email: robot-nsoc-management-write@example.com
+    groups: [nsoc-management-writers]
+
+local_repositories:
+  - name: docker-local
+    package_type: docker
+    environment: DEV
+    description: NSOC Management images
+    xray_index: true
+  - name: generic-local
+    package_type: generic
+    environment: DEV
+    description: NSOC Management generic artifacts
+    xray_index: true
+  - name: rpm-local
+    package_type: rpm
+    environment: DEV
+    description: NSOC Management RPM packages
+    xray_index: true
+
+xray:
+  enabled: true

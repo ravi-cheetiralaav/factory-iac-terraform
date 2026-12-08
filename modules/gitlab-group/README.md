@@ -6,7 +6,7 @@ description: Inputs and outputs for the reusable GitLab group Terraform module
 ## GitLab group module
 
 Creates GitLab groups and subgroups from the catalog, along with configured
-group-level branch protections, merge request approval settings, direct memberships, CI/CD variables, and
+group-level branch protections, direct memberships, CI/CD variables, and
 group-scoped runner registrations. The stack passes the decoded group catalog
 to this module so parent-child IDs can be resolved within the module.
 
@@ -46,50 +46,25 @@ branch_protections:
       - access_level: maintainer
 ```
 
-### Group merge request approval settings
+### Member rosters
 
-Declare an optional `mr_approvals` map in a group YAML file to manage
-`gitlab_group_level_mr_approvals`. Omitted settings are left unset. The
-resource is experimental in the provider, requires GitLab Premium or Ultimate,
-and reverts to the original settings on destroy unless
-`keep_settings_on_destroy` is `true`.
+List people in `catalog/gitlab/member-groups`. A file there is a roster, not a
+GitLab group. Attach it from a group file:
 
 ```yaml
-mr_approvals:
-  allow_author_approval: false
-  allow_committer_approval: false
-  allow_overrides_to_approver_list_per_merge_request: false
-  require_reauthentication_to_approve: true
-  retain_approvals_on_push: false
-  keep_settings_on_destroy: false
+member_groups:
+  - group: platform-owners
+    access_level: owner
+  - group: platform-admins
+    access_level: owner
 ```
 
-### Sharing groups and default approvers
-
-Use `shared_with_groups` to give another catalog group access to a group and
-all of its projects. `group_access` accepts the provider's access levels
-(default `developer`) and `expires_at` is optional. Members keep the lower of
-their own role in the shared group and `group_access`, so a Reporter in the
-shared group stays a Reporter.
-
-Use `default_approval_rules` to give every project directly in that group an
-approval rule. `approver_groups` lists group catalog filename stems. A project
-can override a rule by declaring an `approval_rules` entry with the same
-`name`. Only users with at least Developer access in the project can approve,
-so share the approver group with `developer` or higher. Project approval rules
-require GitLab Premium or Ultimate; rules apply to projects directly in the
-group, not those in nested subgroups.
-
-```yaml
-shared_with_groups:
-  - group: platform-devsecops
-    group_access: maintainer
-default_approval_rules:
-  - name: DevSecOps review
-    approvals_required: 1
-    approver_groups: [platform-devsecops]
-    applies_to_all_protected_branches: true
-```
+`group` is the roster filename in `catalog/gitlab/member-groups`, without
+`.yaml`. Set `access_level` on the attachment when everyone in the roster gets
+the same role. Otherwise set `access_level` on each person in the roster.
+Terraform adds them as direct members, so Owner works. Approver names live in
+`catalog/gitlab/approvers`. A file there is a roster, and it does not create a
+GitLab group.
 
 Runner registration does not install or configure the GitLab Runner process on a
 host. See the repository README for token handling and GitLab plan requirements.

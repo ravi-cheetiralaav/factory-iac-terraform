@@ -4,8 +4,9 @@ resource "gitlab_user" "main" {
   username         = each.key
   name             = each.value.name
   email            = each.value.email
-  password         = each.value.password_ref == null ? null : lookup(var.passwords, each.value.password_ref, null)
-  is_admin         = each.value.is_admin
+  password           = each.value.password_ref == null ? null : lookup(var.passwords, each.value.password_ref, null)
+  skip_confirmation  = coalesce(each.value.skip_confirmation, each.value.password_ref != null)
+  is_admin           = each.value.is_admin
   projects_limit   = each.value.projects_limit
   can_create_group = each.value.can_create_group
   is_external      = each.value.is_external
