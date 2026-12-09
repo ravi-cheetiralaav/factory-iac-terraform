@@ -1,0 +1,26 @@
+.jfrog-publish-generic:
+  id_tokens:
+    JFROG_ID_TOKEN:
+      aud: jfrog-publish
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_REF_PROTECTED == "true"'
+  script:
+    - |
+      set -eu
+      : "${JFROG_URL:?Set the trusted HTTPS JFrog platform URL}" "${JFROG_PROJECT_KEY:?}" "${ARTIFACT_FILE:?}"
+      test -f "$ARTIFACT_FILE"
+      request=$(jq -nc '{
+        grant_type: "urn:ietf:params:oauth:grant-type:token-exchange",
+        subject_token_type: "urn:ietf:params:oauth:token-type:id_token",
+        subject_token: env.JFROG_ID_TOKEN,
+        provider_name: "gitlab-publish",
+        project_key: env.JFROG_PROJECT_KEY
+      }')
+      response=$(printf '%s' "$request" | curl --proto '=https' --fail --silent --show-error \
+        -H 'Content-Type: application/json' --data-binary @- "${JFROG_URL%/}/access/api/v1/oidc/token")
+      token=$(printf '%s' "$response" | jq -er '.access_token | strings | select(length > 0)')
+      status=$(printf 'Authorization: Bearer %s\n' "$token" | curl --proto '=https' --fail --silent --show-error \
+        --output /dev/null --write-out '%{http_code}' \
+        --header @- --upload-file "$ARTIFACT_FILE" \
+        "${JFROG_URL%/}/artifactory/${JFROG_PROJECT_KEY}-generic-local/${CI_PROJECT_ID}/${CI_COMMIT_SHA}/${ARTIFACT_FILE##*/}")
+      case "$status" in 2??) ;; *) echo "Upload returned HTTP $status" >&2; exit 1 ;; esac

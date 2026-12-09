@@ -103,6 +103,56 @@ Set `jfrog_url` in `terraform.tfvars` to the nginx address of the server you are
 
 ## Changing the sample
 
+### Publish from GitLab without a stored JFrog token
+
+The [global catalog](catalog/jfrog/global.yaml) trusts one HTTPS GitLab issuer.
+Only projects with a `gitlab_publish` binding participate. The
+[API Platform Management pilot](catalog/jfrog/projects/api-platform-management.yaml)
+accepts namespace `1001`, audience `jfrog-publish`, and protected branch or tag
+pushes. Its ten-minute Artifactory token has the project's DEV `engineer` role.
+Merge requests, schedules, sibling and nested namespaces do not match.
+Terraform's own JFrog authentication does not change.
+
+Before applying the JFrog stack, verify the subgroup ID in GitLab and confirm
+that JFrog Access can reach the issuer's discovery document and signing keys
+over trusted TLS. Confirm your JFrog license and version support
+[project-scoped OIDC mappings](https://docs.jfrog.com/administration/reference/manage-project-scoped-identity-mappings).
+Review the plan for one new provider configuration and one new mapping.
+
+In the consuming project's GitLab CI configuration, include the
+[publish template](ci/jfrog-publish.yml) from a trusted, pinned revision.
+Replace the template project and ref below with your GitLab path and commit SHA.
+Use a runner image with a POSIX shell, `curl`, `jq`, and your internal CA.
+Set `JFROG_URL` to the trusted HTTPS platform base URL as a protected variable.
+Do not enable CI debug tracing or save credentials as job artifacts.
+
+```yaml
+include:
+  - project: your-platform-group/factory-iac-terraform
+    ref: "<reviewed commit SHA>"
+    file: /ci/jfrog-publish.yml
+
+publish:
+  extends: .jfrog-publish-generic
+  stage: deploy
+  variables:
+    JFROG_PROJECT_KEY: api-platform-management
+    ARTIFACT_FILE: dist/package.tgz
+```
+
+The build must supply `dist/package.tgz` to the job. The template uploads it to
+`api-platform-management-generic-local/<GitLab project ID>/<commit SHA>/package.tgz`.
+To onboard another pair, copy the pilot's binding into that JFrog project YAML
+and select its own subgroup ID, publish role, and service account. Do not add a
+catch-all mapping to this provider. Protect who can change CI configuration on trusted refs.
+
+After applying, verify a protected push can upload. Verify exchange fails for
+an unprotected push or a sibling namespace requesting the pilot project key.
+With a valid pilot token, verify a write to another project's local repository
+and a write to a shared read-only trusted repository are both denied.
+
+### Catalog changes
+
 - New project: add `catalog/jfrog/projects/<name>.yaml`. The next apply picks it up.
 - New repository: add an item under `local_repositories` or `virtual_repositories` in the YAML file that owns it.
 - New person or CI account: add them under `users` or `service_accounts` and list their groups.

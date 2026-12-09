@@ -2,6 +2,10 @@
 # the quarantine, trusted, group, and Xray objects already on the server.
 # Local repositories only. Anonymous read is set on trusted locals only.
 
+gitlab_oidc:
+  issuer_url: https://gitlab.external.environment-gdc.com.au
+  audience: jfrog-publish
+
 local_repositories:
   - name: docker-quarantine-local-tf
     package_type: docker

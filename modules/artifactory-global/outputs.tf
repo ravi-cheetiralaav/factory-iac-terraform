@@ -1,3 +1,11 @@
+output "gitlab_oidc" {
+  description = "GitLab provider and required ID token audience for project mappings"
+  value = one([for provider in platform_oidc_configuration.gitlab : {
+    name     = provider.name
+    audience = provider.audience
+  }])
+}
+
 output "local_repository_keys" {
   description = "Global local repository keys."
   value       = local.local_repository_resource_keys

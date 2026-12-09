@@ -2,6 +2,10 @@ key: api-platform-management
 display_name: API Platform Management
 description: JFrog project for the api-platform-management GitLab group
 storage_gib: 50
+gitlab_publish:
+  namespace_id: "1001"
+  role: engineer
+  service_account: robot-api-platform-management-write
 block_deployments_on_limit: false
 email_notification: true
 

@@ -1,5 +1,6 @@
 locals {
-  project_files = fileset("${path.module}/../../catalog/jfrog/projects", "*.yaml")
+  project_files         = fileset("${path.module}/../../catalog/jfrog/projects", "*.yaml")
+  publish_namespace_ids = [for spec in local.project_specs : tostring(spec.gitlab_publish.namespace_id) if try(spec.gitlab_publish, null) != null]
 
   # Real repository names. trusted_repository_suffix is -tf while the test
   # repositories exist, and empty when projects should share the real ones.
@@ -38,6 +39,7 @@ module "project" {
   for_each = local.project_files
 
   spec                              = local.project_specs[each.value]
+  gitlab_oidc                       = module.global.gitlab_oidc
   extra_shared_repositories         = local.trusted_shares
   manage_project_permission_targets = var.manage_project_permission_targets
   xray_security_policy_name         = "gdc-security-critical-tf"
@@ -59,6 +61,10 @@ output "watch_names" {
 }
 
 output "projects" {
+  precondition {
+    condition     = length(distinct(local.publish_namespace_ids)) == length(local.publish_namespace_ids)
+    error_message = "Each GitLab publish namespace ID must be bound to only one JFrog project."
+  }
   value = {
     for name, project in module.project : name => {
       project_key             = project.project_key
@@ -66,5 +72,6 @@ output "projects" {
       virtual_repository_keys = project.virtual_repository_keys
       group_names             = project.group_names
     }
+
   }
 }

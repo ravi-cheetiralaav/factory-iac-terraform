@@ -1,3 +1,12 @@
+variable "gitlab_oidc" {
+  description = "Global GitLab OIDC configuration for opted-in publish mappings"
+  type = object({
+    name     = string
+    audience = string
+  })
+  default = null
+}
+
 variable "spec" {
   description = "Decoded project catalog file."
   type        = any
