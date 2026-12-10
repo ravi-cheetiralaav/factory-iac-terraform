@@ -1,0 +1,4 @@
+# Roster only. This file does not create a GitLab group.
+rosters:
+  - platform-owners
+  - platform-admins

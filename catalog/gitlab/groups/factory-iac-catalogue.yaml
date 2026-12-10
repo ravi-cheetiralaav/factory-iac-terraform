@@ -1,0 +1,6 @@
+name: Factory IaC Catalogue
+path: factory-iac-catalogue
+description: Factory infrastructure catalog projects
+parent_group: platform-consumption
+visibility_level: internal
+archive_on_destroy: true

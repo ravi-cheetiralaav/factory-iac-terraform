@@ -26,11 +26,5 @@ member_groups:
     access_level: owner
   - group: platform-admins
     access_level: owner
-variables:
-  - key: JFROG_URL
-    value: https://artifactory.external.environment-gdc.com.au/
-    description: JFrog Artifactory base URL
-    environment_scope: "*"
-    protected: true
-    masked: true
-    raw: true
+  - group: all-developers
+    access_level: developer
