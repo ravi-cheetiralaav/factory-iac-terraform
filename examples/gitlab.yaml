@@ -1,0 +1,20 @@
+# Copy to .gitlab-ci.yml in a repository under platform-engineering/api-platform-management.
+# Set JFROG_URL to the JFrog platform base URL. The runner needs Bash, jq and jf with eot support.
+variables:
+  JFROG_PROJECT: api-platform-management
+
+publish_oidc_sample:
+  stage: deploy
+  when: manual
+  id_tokens:
+    JFROG_CLI_OIDC_EXCHANGE_TOKEN_ID:
+      aud: jfrog-publish
+  script:
+    - |
+      set -euo pipefail
+      : "${JFROG_URL:?Set JFROG_URL to the platform base URL}"
+      token=$(jf eot gitlab-ci-tf --oidc-provider-type=GenericOidc \
+        --url="$JFROG_URL" --project="$JFROG_PROJECT" | jq -er '.access_token | strings | select(length > 0)')
+      printf 'Built from %s at %s\n' "$CI_PROJECT_PATH" "$CI_COMMIT_SHA" > oidc-sample.txt
+      jf rt upload --url="${JFROG_URL%/}/artifactory" --access-token="$token" \
+        --fail-no-op oidc-sample.txt "${JFROG_PROJECT}-generic-local/${CI_PROJECT_PATH}/${CI_JOB_ID}/"

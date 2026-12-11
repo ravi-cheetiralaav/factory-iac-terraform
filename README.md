@@ -43,6 +43,8 @@ A global repository key is the name in the YAML, such as `maven-trusted-local-tf
 
 Promotion from quarantine to trusted stays in the global file. It is a platform action, not a fifth project role.
 
+For a project service account named `robot-*-write`, you can omit `groups` to use the project's group with the `engineer` role. If there is no such group or more than one, specify `groups` explicitly. An explicit list (including `[]`) overrides the default. Read robots and other accounts do not inherit this role.
+
 ## What the global file contains
 
 `catalog/jfrog/global.yaml` is the intake path. Each package type has a quarantine local and a trusted local. There are no remote repositories.
@@ -86,6 +88,8 @@ publish:
       jf rt upload --url="${JFROG_URL%/}/artifactory" --access-token="$token" \
         --fail-no-op dist/package.zip "devsecops-generic-local/${CI_PROJECT_PATH}/${CI_COMMIT_SHA}/"
 ```
+
+For a standalone manual job that creates and uploads a sample file, copy [the GitLab CI example](./examples/gitlab.yaml) to `.gitlab-ci.yml` in a repository under `platform-engineering/api-platform-management`. For another trusted subgroup, change `JFROG_PROJECT` to its mapped JFrog project key.
 
 GitLab issues the ID token for the job. JFrog exchanges it for a 15-minute Artifactory token. Do not enable shell tracing or log either token. To verify the boundary after deployment, run the upload from a nested DevSecOps project, then confirm the same exchange fails from an unrelated sibling subgroup. The optional global `mappings` list is separate: it grants protected branches access as global service accounts and is not required for subgroup publishing.
 

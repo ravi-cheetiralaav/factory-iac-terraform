@@ -11,7 +11,16 @@ run "subgroup_publishes_to_its_jfrog_project" {
   variables {
     spec = merge(yamldecode(file("../../catalog/jfrog/projects/devsecops.yaml")), {
       gitlab_oidc_issuer = yamldecode(file("../../catalog/jfrog/global.yaml")).gitlab_oidc
+      service_accounts = [
+        { name = "robot-devsecops-write", email = "writer@example.com" },
+        { name = "robot-devsecops-read", email = "reader@example.com" },
+        { name = "robot-optout-write", email = "optout@example.com", groups = [] },
+      ]
     })
+  }
+  assert {
+    condition     = platform_group_members.this["devsecops-writers"].members == toset(["robot-devsecops-write"])
+    error_message = "Only write robots without explicit groups should default to the engineer group."
   }
   assert {
     condition = (

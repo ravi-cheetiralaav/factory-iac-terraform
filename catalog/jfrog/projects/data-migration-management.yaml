@@ -5,6 +5,11 @@ storage_gib: 50
 block_deployments_on_limit: false
 email_notification: true
 
+gitlab_publish_subgroups:
+  data-migration-management-ci:
+    path: platform-engineering/data-migration-management
+    priority: 15
+
 admin_privileges:
   manage_members: true
   manage_resources: true

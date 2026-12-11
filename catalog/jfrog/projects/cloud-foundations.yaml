@@ -5,6 +5,11 @@ storage_gib: 50
 block_deployments_on_limit: false
 email_notification: true
 
+gitlab_publish_subgroups:
+  cloud-foundations-ci:
+    path: platform-engineering/cloud-foundations
+    priority: 13
+
 admin_privileges:
   manage_members: true
   manage_resources: true

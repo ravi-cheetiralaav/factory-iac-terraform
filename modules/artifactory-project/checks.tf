@@ -52,6 +52,14 @@ resource "terraform_data" "catalog_checks" {
     }
 
     precondition {
+      condition = length(local.engineer_groups) == 1 || alltrue([
+        for account in var.spec.service_accounts :
+        can(account.groups) || !(startswith(account.name, "robot-") && endswith(account.name, "-write"))
+      ])
+      error_message = "A robot-*-write service account without explicit groups needs exactly one project group with the engineer role."
+    }
+
+    precondition {
       condition = alltrue([
         for name, group in local.groups : contains(keys(local.roles), group.role)
       ])

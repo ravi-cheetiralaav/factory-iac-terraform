@@ -5,6 +5,11 @@ storage_gib: 50
 block_deployments_on_limit: false
 email_notification: true
 
+gitlab_publish_subgroups:
+  software-intake-ci:
+    path: platform-consumption/software-intake
+    priority: 21
+
 admin_privileges:
   manage_members: true
   manage_resources: true

@@ -49,7 +49,7 @@ locals {
       members = distinct(concat(
         try(group.members, []),
         [for user in try(var.spec.users, []) : user.name if contains(try(user.groups, []), group.name)],
-        [for account in var.spec.service_accounts : account.name if contains(try(account.groups, []), group.name)],
+        [for account in local.service_accounts : account.name if contains(account.groups, group.name)],
       ))
     }
   }
@@ -63,12 +63,13 @@ locals {
     }
   }
 
+  engineer_groups = [for group in var.spec.groups : group.name if group.role == "engineer"]
   service_accounts = {
     for account in var.spec.service_accounts :
     account.name => {
       name   = account.name
       email  = account.email
-      groups = try(account.groups, [])
+      groups = try(account.groups, startswith(account.name, "robot-") && endswith(account.name, "-write") ? local.engineer_groups : [])
     }
   }
 
