@@ -111,6 +111,18 @@ users:
     email: gdc.reader-tf@example.com
     groups: [jfrog-artifact-readers-tf]
 
+gitlab_oidc:
+  name: gitlab-ci-tf
+  issuer_url: https://gitlab.external.environment-gdc.com.au/
+  audience: jfrog-publish
+  # Replace [] with the list below once the trusted project and branch are known.
+  mappings: []
+  #   - name: intake-publish-tf
+  #     project_id: "<numeric GitLab project ID>"
+  #     branch: "<protected branch>"
+  #     service_account: jfrog-intake-sa-tf
+  #     priority: 1
+
 service_accounts:
   - name: jfrog-intake-sa-tf
     email: jfrog-intake-sa-tf@example.com

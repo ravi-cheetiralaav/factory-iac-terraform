@@ -63,6 +63,32 @@ Xray has two policies. `gdc-security-critical-tf` blocks download of Critical fi
 
 Anonymous read is on for the `-tf` trusted repositories only. Two settings do that. `anonymous_read: true` on each `*-trusted-local-tf` creates one permission, `global-anonymous-read-tf`, that gives the built-in `anonymous` user read on those repositories. `manage_general_security` and `enable_anonymous_access` in `terraform.tfvars` turn anonymous access on for the platform. Quarantine repositories do not set `anonymous_read`. Project repositories cannot use it. Anyone who can reach the trusted repository URL can download. Upload still needs a user.
 
+### GitLab CI authentication with OIDC
+
+The `gitlab_oidc` section in [the global catalog](./catalog/jfrog/global.yaml) configures GitLab as a generic OpenID Connect issuer in JFrog. JFrog must be able to reach GitLab's discovery document and signing keys over HTTPS. Check that `issuer_url` exactly matches the discovery document's `issuer`, including any trailing slash.
+
+Configure subgroup publishing in the destination [JFrog project catalog](./catalog/jfrog/projects/devsecops.yaml) under `gitlab_publish_subgroups`. Each entry names a full GitLab subgroup path and a mapping priority. The stack uses the shared issuer and maps `project_path: platform-engineering/devsecops/*` to the `devsecops` project's `engineer` role as `robot-devsecops-write`. The slash before `*` excludes sibling groups such as `devsecops-tools`.
+
+Every branch and tag in a direct or nested project under that path can publish, including unprotected refs. Treat the ability to create projects or run modified CI jobs anywhere in that subtree as write access to the destination project. No per-repository registration is required. Add entries for more subgroups or copy the section to another project's YAML. Avoid overlapping trusted paths and use distinct priorities for mappings on the same provider. Projects without entries receive no subgroup grant.
+
+Use Artifactory 7.94 or later for [project-scoped mappings](https://docs.jfrog.com/administration/reference/manage-project-scoped-identity-mappings). After applying the JFrog stack, use a runner with Bash, `jq`, and a JFrog CLI version supporting `jf eot --project`. Set `JFROG_URL` to the platform base URL and provide the file to upload. No stored JFrog password or access token is required:
+
+```yaml
+publish:
+  id_tokens:
+    JFROG_CLI_OIDC_EXCHANGE_TOKEN_ID:
+      aud: jfrog-publish
+  script:
+    - |
+      set -euo pipefail
+      token=$(jf eot gitlab-ci-tf --oidc-provider-type=GenericOidc \
+        --url="$JFROG_URL" --project=devsecops | jq -er '.access_token | select(length > 0)')
+      jf rt upload --url="${JFROG_URL%/}/artifactory" --access-token="$token" \
+        --fail-no-op dist/package.zip "devsecops-generic-local/${CI_PROJECT_PATH}/${CI_COMMIT_SHA}/"
+```
+
+GitLab issues the ID token for the job. JFrog exchanges it for a 15-minute Artifactory token. Do not enable shell tracing or log either token. To verify the boundary after deployment, run the upload from a nested DevSecOps project, then confirm the same exchange fails from an unrelated sibling subgroup. The optional global `mappings` list is separate: it grants protected branches access as global service accounts and is not required for subgroup publishing.
+
 ## Artifactory state
 
 `stacks/jfrog` is one Terraform state. One plan sees the global repositories and every project, so a trusted repository and a project that shares it stay in step.

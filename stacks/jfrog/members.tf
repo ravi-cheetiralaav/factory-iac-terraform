@@ -76,6 +76,7 @@ locals {
     file => merge(
       yamldecode(file("${path.module}/../../catalog/jfrog/projects/${file}")),
       {
+        gitlab_oidc_issuer = try(local.global_catalog.gitlab_oidc, null)
         groups = [
           for group in yamldecode(file("${path.module}/../../catalog/jfrog/projects/${file}")).groups :
           merge(group, group.role == "reader" ? {
