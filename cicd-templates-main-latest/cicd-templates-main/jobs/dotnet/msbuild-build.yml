@@ -1,0 +1,50 @@
+# ============================================================================
+# BUILD TEMPLATE - MSBuild
+# ============================================================================
+# Purpose: Build solution/project outputs using MSBuild
+#
+# Defaults can be overridden from root .gitlab-ci.yml or GitLab CI/CD variables:
+#   MSBUILD_BUILD_IMAGE         - Docker image for build environment
+#   MSBUILD_BUILD_TARGET        - Solution/project path to build (default: .)
+#   MSBUILD_BUILD_CONFIGURATION - Build configuration (default: Release)
+#   MSBUILD_BUILD_OPTS          - Additional MSBuild options
+#   MSBUILD_BUILD_CACHE_KEY     - Cache key for NuGet package cache
+#
+# Notes:
+# - MSBUILD_BUILD_IMAGE is defined centrally in jobs/utilities/images.yml
+# - Job is interruptible to reduce wasted runner time on superseded pipelines.
+# - Cache policy is pull-push to improve dependency reuse across jobs.
+# ============================================================================
+
+variables:
+  MSBUILD_BUILD_TARGET: "."
+  MSBUILD_BUILD_CONFIGURATION: "Release"
+  MSBUILD_BUILD_OPTS: "/nologo /v:minimal"
+  MSBUILD_BUILD_CACHE_KEY: "$CI_COMMIT_REF_SLUG"
+  NUGET_PACKAGES: "$CI_PROJECT_DIR/.nuget/packages"
+
+.build-msbuild-base:
+  stage: build
+  image: $MSBUILD_BUILD_IMAGE
+  interruptible: true
+  retry:
+    max: 1
+    when:
+      - runner_system_failure
+      - stuck_or_timeout_failure
+  cache:
+    key: "$MSBUILD_BUILD_CACHE_KEY"
+    policy: pull-push
+    when: on_success
+    paths:
+      - .nuget/packages/
+  before_script:
+    - set -euo pipefail
+    - command -v dotnet >/dev/null
+
+build:msbuild:
+  extends: .build-msbuild-base
+  script:
+    - echo "Starting build via MSBuild..."
+    - dotnet msbuild "$MSBUILD_BUILD_TARGET" /t:Build /p:Configuration="$MSBUILD_BUILD_CONFIGURATION" /p:Restore=false $MSBUILD_BUILD_OPTS
+    - echo "Build completed successfully"

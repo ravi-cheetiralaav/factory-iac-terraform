@@ -1,0 +1,24 @@
+# ============================================================================
+# INTAKE PROMOTE
+# ============================================================================
+# Move scan-passed artifacts from *-quarantine-local to *-trusted-local.
+# Artifactory only. No GCS download.
+# ============================================================================
+
+intake:promote:
+  extends:
+    - .intake-job-base
+    - .jfrog-cli-setup-offline
+  stage: promote
+  needs:
+    - job: intake:scan
+      artifacts: true
+      optional: true
+  script:
+    - !reference [.intake-resolve-scripts, script]
+    - export PATH="$HOME/.jfrog/bin:$PATH"
+    - bash "$INTAKE_SCRIPTS/promote.sh"
+  rules:
+    - if: '$INGEST_SOURCE_URI && $INGEST_PACKAGE_TYPE'
+      when: always
+    - when: never

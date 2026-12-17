@@ -1,0 +1,50 @@
+# ============================================================================
+# PYTHON VARIABLES CATALOG
+# ============================================================================
+# Purpose: Centralize Python-related CI/CD variables used by Python job
+#          templates and workflows.
+#
+# Usage:
+#   include:
+#     - project: 'gcp-official/devsecops-platform/cicd-templates'
+#       file: 'jobs/python/variables.yml'
+#
+# Notes:
+# - These are safe defaults and can be overridden in root .gitlab-ci.yml or
+#   GitLab CI/CD variables.
+# - Keep this file included before Python job templates.
+# ============================================================================
+
+variables:
+  # -- Shared Python job defaults -------------------------------------------
+  PYTHON_VENV_DIR: ".venv"
+  PYTHON_PIP_CACHE_DIR: "$CI_PROJECT_DIR/.cache/pip"
+
+  # -- Install defaults ------------------------------------------------------
+  PYTHON_REQUIREMENTS_FILE: "requirements.txt"
+  PYTHON_REQUIREMENTS_DEV_FILE: ""
+  PYTHON_INSTALL_OPTS: "--no-input --retries 2 --timeout 60"
+  PYTHON_INSTALL_CACHE_KEY: "$CI_COMMIT_REF_SLUG"
+
+  # -- JFrog-backed Python package resolution -------------------------------
+  PYTHON_PYPI_REPO: "pypi-local-mirror"
+  # Leave empty by default; install template derives from JFROG_URL.
+  PYTHON_PIP_INDEX_URL: ""
+  PYTHON_ENFORCE_JFROG_ONLY: "true"
+
+  # -- Lint defaults ---------------------------------------------------------
+  PYTHON_LINT_CACHE_KEY: "$CI_COMMIT_REF_SLUG"
+  PYTHON_LINT_PATH: "."
+  PYTHON_LINT_STRICT: "false"
+
+  # -- Test defaults ---------------------------------------------------------
+  PYTHON_TEST_PATH: "tests"
+  PYTHON_TEST_RESULTS_DIR: "test-results"
+  PYTHON_TEST_CACHE_KEY: "$CI_COMMIT_REF_SLUG"
+  # Optional additional import paths for tests (':' separated).
+  # Example: "src" or "src:libs/shared".
+  PYTHON_TEST_PYTHONPATH: "$CI_PROJECT_DIR"
+
+  # -- Publish defaults ------------------------------------------------------
+  PYTHON_PACKAGE_DIST_DIR: "dist"
+  PYTHON_PACKAGE_CACHE_KEY: "$CI_COMMIT_REF_SLUG"

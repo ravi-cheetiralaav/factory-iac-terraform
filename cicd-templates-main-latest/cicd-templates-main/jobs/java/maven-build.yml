@@ -1,0 +1,49 @@
+# ============================================================================
+# BUILD TEMPLATE - Maven
+# ============================================================================
+# Purpose: Compile Java application artifacts using Maven
+# 
+# Variables to override:
+#   JAVA_BUILD_IMAGE         - Docker image for build environment (default: maven:3.9-eclipse-temurin-21)
+#   ARTIFACT_PATH            - Path pattern for build artifacts (default: target/)
+#   MAVEN_OPTS               - JVM/Maven runtime options
+#   MAVEN_CLI_OPTS           - Maven CLI options (default: --batch-mode --errors --fail-at-end --no-transfer-progress)
+#   BUILD_CHECKSTYLE_OPTS    - Maven properties for checkstyle behavior during build
+#   BUILD_CACHE_KEY          - Cache key for Maven local repository cache (default: $CI_COMMIT_REF_SLUG)
+#
+# Caller override options:
+#   1) Define variables in root .gitlab-ci.yml variables block
+#   2) Define project/group CI/CD variables in GitLab UI
+#   3) Override specific variables in job definitions
+# ============================================================================
+
+.build-maven-base:
+  extends: .maven-setup
+  stage: build
+  # Use explicit image variable so callers can centralize and pin by digest if needed.
+  image: $JAVA_BUILD_IMAGE
+  interruptible: true
+  retry:
+    max: 1
+    when:
+      - runner_system_failure
+      - stuck_or_timeout_failure
+  cache:
+    # Scoped cache key avoids cross-branch cache collisions.
+    key: "$BUILD_CACHE_KEY"
+    policy: pull-push
+    when: on_success
+    paths:
+      - .m2/repository/
+
+build:maven:
+  extends: .build-maven-base
+  artifacts:
+    paths:
+      - $ARTIFACT_PATH
+    expire_in: 1 hour
+    untracked: false
+  script:
+    - echo "Starting build..."
+    - mvn $MAVEN_CLI_OPTS compile $BUILD_CHECKSTYLE_OPTS
+    - echo "Build completed successfully"

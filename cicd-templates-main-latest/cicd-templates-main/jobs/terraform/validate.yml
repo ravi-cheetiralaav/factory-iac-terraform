@@ -1,0 +1,33 @@
+# ============================================================================
+# TERRAFORM VALIDATE
+# ============================================================================
+
+.terraform-validate-base:
+  extends: .terraform-job-base
+  stage: validate
+  before_script:
+    - !reference [.terraform-providers, before_script]
+
+validate:terraform:
+  extends: .terraform-validate-base
+  script:
+    - |
+      if [ "$TERRAFORM_VALIDATE_INIT_BACKEND" = "true" ]; then
+        BACKEND_CONFIG_FILE="${TERRAFORM_BACKEND_CONFIG_FILE:-}"
+        if [ -n "$BACKEND_CONFIG_FILE" ]; then
+          BACKEND_CONFIG_FILE="${BACKEND_CONFIG_FILE//\$\{ENVIRONMENT\}/${ENVIRONMENT:-}}"
+          BACKEND_CONFIG_FILE="${BACKEND_CONFIG_FILE//\$ENVIRONMENT/${ENVIRONMENT:-}}"
+          terraform -chdir="$TF_ROOT" init -backend-config="$BACKEND_CONFIG_FILE" $TERRAFORM_INIT_OPTS
+        else
+          terraform -chdir="$TF_ROOT" init $TERRAFORM_INIT_OPTS
+        fi
+      else
+        terraform -chdir="$TF_ROOT" init -backend=false $TERRAFORM_INIT_OPTS
+      fi
+      find "$TF_ROOT/.terraform/providers" -type f -exec chmod a+x {} + 2>/dev/null || true
+    - terraform -chdir="$TF_ROOT" validate $TERRAFORM_VALIDATE_OPTS
+  rules:
+    - if: $CI_COMMIT_BRANCH
+      exists:
+        - "**/*.tf"
+        - "**/*.tfvars"

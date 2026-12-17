@@ -1,0 +1,167 @@
+# ============================================================================
+# ANSIBLE DEPLOY TEMPLATE
+# ============================================================================
+# Purpose: Execute an Ansible playbook to deploy / configure target hosts.
+#          Captures a structured log and exports a dotenv for downstream jobs.
+#
+# Required CI/CD variables (masked/protected):
+#   ANSIBLE_PRIVATE_KEY   - PEM-encoded SSH private key for host connections
+#
+# Defaults can be overridden from root .gitlab-ci.yml or GitLab CI/CD variables:
+#   ANSIBLE_IMAGE         - Docker image used for Ansible jobs
+#   ANSIBLE_PLAYBOOK      - Playbook to run (default: site.yml)
+#   ANSIBLE_INVENTORY     - Inventory file or directory (default: inventory)
+#   ANSIBLE_USER          - Remote user (default: "")
+#   ANSIBLE_BECOME        - Escalate privileges via sudo (true/false)
+#   ANSIBLE_FORKS         - Number of parallel forks (default: 10)
+#   ANSIBLE_LIMIT         - Host pattern limit (e.g. "webservers" or "@failed.retry")
+#   ANSIBLE_TAGS          - Comma-separated tags to run
+#   ANSIBLE_SKIP_TAGS     - Comma-separated tags to skip
+#   ANSIBLE_EXTRA_VARS    - Extra variables string
+#   ANSIBLE_VERBOSITY     - "" | "-v" | "-vv" | "-vvv"
+#   ANSIBLE_CHECK_MODE    - Dry run (true/false)
+#   ANSIBLE_DIFF_MODE     - Show changed file diffs (true/false)
+#   ANSIBLE_LOG_FILE      - Log file name (default: ansible-run.log)
+#   ANSIBLE_DEPLOY_DOTENV - Dotenv artifact for downstream jobs
+# ============================================================================
+
+.ansible-deploy-base:
+  stage: deploy
+  image:
+    name: $ANSIBLE_IMAGE
+    entrypoint: [""]
+  tags:
+    - k8s-runner
+    - linux
+  extends: .ansible-setup
+  interruptible: false
+  timeout: 1h
+  retry:
+    max: 0
+    when:
+      - runner_system_failure
+  before_script:
+    - !reference [.ansible-setup, before_script]
+
+deploy:ansible:
+  extends: .ansible-deploy-base
+  environment:
+    name: $ENVIRONMENT
+    action: start
+  script:
+    - |
+      set -euo pipefail
+
+      # --- Vault flag -------------------------------------------------------
+      VAULT_OPTS=""
+      if [ "${ANSIBLE_VAULT_ENABLED:-false}" = "true" ] && [ -f "${ANSIBLE_VAULT_PASSWORD_FILE}" ]; then
+        VAULT_OPTS="--vault-password-file ${ANSIBLE_VAULT_PASSWORD_FILE}"
+      fi
+
+      # --- SSH user ----------------------------------------------------------
+      USER_OPTS=""
+      [ -n "${ANSIBLE_USER:-}" ] && USER_OPTS="--user ${ANSIBLE_USER}"
+
+      # --- Privilege escalation ----------------------------------------------
+      BECOME_OPTS=""
+      [ "${ANSIBLE_BECOME:-false}" = "true" ] && BECOME_OPTS="--become"
+
+      # --- Host limit --------------------------------------------------------
+      LIMIT_OPTS=""
+      [ -n "${ANSIBLE_LIMIT:-}" ] && LIMIT_OPTS="--limit ${ANSIBLE_LIMIT}"
+
+      # --- Tags --------------------------------------------------------------
+      TAGS_OPTS=""
+      [ -n "${ANSIBLE_TAGS:-}" ]      && TAGS_OPTS="--tags ${ANSIBLE_TAGS}"
+      SKIP_TAGS_OPTS=""
+      [ -n "${ANSIBLE_SKIP_TAGS:-}" ] && SKIP_TAGS_OPTS="--skip-tags ${ANSIBLE_SKIP_TAGS}"
+
+      # --- Extra vars --------------------------------------------------------
+      EXTRA_VARS_OPTS=""
+      [ -n "${ANSIBLE_EXTRA_VARS:-}" ] && EXTRA_VARS_OPTS="--extra-vars \"${ANSIBLE_EXTRA_VARS}\""
+      # Always inject pipeline metadata as extra vars
+      PIPELINE_VARS="pipeline_id=${CI_PIPELINE_ID} commit_sha=${CI_COMMIT_SHORT_SHA} build_version=${BUILD_VERSION:-${CI_COMMIT_SHORT_SHA}} deploy_env=${ENVIRONMENT:-unknown}"
+
+      # --- Check / diff mode ------------------------------------------------
+      CHECK_OPTS=""
+      [ "${ANSIBLE_CHECK_MODE:-false}" = "true" ] && CHECK_OPTS="--check"
+      DIFF_OPTS=""
+      [ "${ANSIBLE_DIFF_MODE:-false}"  = "true" ] && DIFF_OPTS="--diff"
+
+      KEY_OPTS=""
+      if [ -f "${HOME}/.ansible-ssh-env" ]; then
+        # shellcheck disable=SC1091
+        . "${HOME}/.ansible-ssh-env"
+      fi
+      if [ -n "${SSH_AUTH_SOCK:-}" ]; then
+        export ANSIBLE_SSH_AGENT="${SSH_AUTH_SOCK}"
+      fi
+      if [ -f "${HOME}/.ssh/id_ansible" ]; then
+        KEY_OPTS="--private-key ${HOME}/.ssh/id_ansible"
+      fi
+
+      echo "[INFO] Deploying playbook: ${ANSIBLE_PLAYBOOK}"
+      echo "[INFO] Inventory:          ${ANSIBLE_INVENTORY}"
+      echo "[INFO] Environment:        ${ENVIRONMENT:-unknown}"
+      echo "[INFO] Forks:              ${ANSIBLE_FORKS}"
+
+      # community.general.yaml is not on the runner image.
+      if [ "${ANSIBLE_STDOUT_CALLBACK:-}" = "yaml" ] || [ -z "${ANSIBLE_STDOUT_CALLBACK:-}" ]; then
+        unset ANSIBLE_STDOUT_CALLBACK
+      fi
+
+      # --- Execute playbook --------------------------------------------------
+      set +e
+      ANSIBLE_FORCE_COLOR=${ANSIBLE_FORCE_COLOR:-1} \
+      ANSIBLE_HOST_KEY_CHECKING=${ANSIBLE_HOST_KEY_CHECKING:-False} \
+      ANSIBLE_SSH_RETRIES=${ANSIBLE_SSH_RETRIES:-3} \
+        ansible-playbook \
+          --inventory "${ANSIBLE_INVENTORY}" \
+          --forks     "${ANSIBLE_FORKS}" \
+          ${KEY_OPTS} \
+          ${USER_OPTS} \
+          ${BECOME_OPTS} \
+          ${LIMIT_OPTS} \
+          ${TAGS_OPTS} \
+          ${SKIP_TAGS_OPTS} \
+          ${CHECK_OPTS} \
+          ${DIFF_OPTS} \
+          ${VAULT_OPTS} \
+          --extra-vars "${PIPELINE_VARS}" \
+          ${EXTRA_VARS_OPTS} \
+          ${ANSIBLE_VERBOSITY:-} \
+          "${ANSIBLE_PLAYBOOK}" 2>&1 | tee "${ANSIBLE_LOG_FILE}"
+      ANSIBLE_RC=$?
+      set -e
+
+      if [ $ANSIBLE_RC -ne 0 ]; then
+        echo "[ERROR] ansible-playbook exited with code $ANSIBLE_RC." >&2
+        exit $ANSIBLE_RC
+      fi
+      echo "[INFO] Playbook execution completed successfully."
+
+    - |
+      set -euo pipefail
+      # --- Export dotenv for downstream jobs -----------------------------------
+      DEPLOY_TIME=$(date -u +"%Y%m%dT%H%M%SZ")
+      echo "ANSIBLE_DEPLOY_TIME=${DEPLOY_TIME}"                      >  "${ANSIBLE_DEPLOY_DOTENV}"
+      echo "ANSIBLE_DEPLOY_ENV=${ENVIRONMENT:-unknown}"              >> "${ANSIBLE_DEPLOY_DOTENV}"
+      echo "ANSIBLE_PLAYBOOK=${ANSIBLE_PLAYBOOK}"                    >> "${ANSIBLE_DEPLOY_DOTENV}"
+      echo "ANSIBLE_COMMIT_SHA=${CI_COMMIT_SHA}"                     >> "${ANSIBLE_DEPLOY_DOTENV}"
+      echo "ANSIBLE_PIPELINE_URL=${CI_PIPELINE_URL}"                 >> "${ANSIBLE_DEPLOY_DOTENV}"
+      echo "ANSIBLE_BUILD_VERSION=${BUILD_VERSION:-${CI_COMMIT_SHORT_SHA}}" >> "${ANSIBLE_DEPLOY_DOTENV}"
+      echo "[INFO] Deploy environment variables exported to ${ANSIBLE_DEPLOY_DOTENV}"
+  artifacts:
+    name: "ansible-deploy-$CI_COMMIT_SHORT_SHA"
+    when: always
+    expire_in: 1 week
+    paths:
+      - $ANSIBLE_LOG_FILE
+      - $ANSIBLE_DEPLOY_DOTENV
+    reports:
+      dotenv: $ANSIBLE_DEPLOY_DOTENV
+  rules:
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+    - if: '$CI_COMMIT_TAG =~ /^v.*/'
+    - when: manual
+      allow_failure: true

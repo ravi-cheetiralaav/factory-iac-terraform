@@ -1,0 +1,101 @@
+# ============================================================================
+# ANSIBLE SERVICE WORKFLOW
+# ============================================================================
+# Complete workflow for deploying and managing infrastructure/applications
+# with Ansible playbooks.
+#
+# Pipeline stages:
+#   version   → semantic-version (BUILD_VERSION for the deploy job)
+#   quality   → ansible lint     (coding standards, best practices)
+#   validate  → ansible syntax   (YAML / Jinja2 / module check, no SSH needed)
+#   deploy    → ansible deploy   (run playbook against target environment)
+#   rollback  → ansible rollback (manual gate; reverts deployment)
+#
+# Default repository layout. Override the variables only if yours differs:
+#
+#   playbooks/site.yml              ANSIBLE_PLAYBOOK
+#   playbooks/rollback.yml          ANSIBLE_ROLLBACK_PLAYBOOK
+#   inventory/                      ANSIBLE_INVENTORY (directory; hosts.yml or hosts.ini inside)
+#   roles/                          ANSIBLE_ROLES_PATH
+#   requirements.yml                optional; Galaxy install runs only when this file and JFROG_URL are set
+# Override the path variables if a consumer uses different file names.
+#
+# Usage – include in your project's .gitlab-ci.yml:
+#
+#   include:
+#     - project: 'gcp-official/devsecops-platform/cicd-templates'
+#       file: 'workflows/infrastructure/ansible-service.yml'
+#
+#   variables:
+#     ENVIRONMENT: "dev"
+#
+# Required CI/CD variables (masked/protected at project or group level):
+#   ANSIBLE_PRIVATE_KEY   - PEM-encoded SSH private key for target hosts
+#
+# Optional CI/CD variables:
+#   ANSIBLE_VAULT_ENABLED / ANSIBLE_VAULT_PASSWORD  - Vault integration
+#   JFROG_URL / JFROG_USER / JFROG_TOKEN             - Galaxy mirror + log upload
+#
+# Override any variable below in your root .gitlab-ci.yml variables block.
+# ============================================================================
+
+stages:
+  - version
+  - quality
+  - validate
+  - deploy
+  - rollback
+
+# local: follows the ref that included this workflow (feature/terraform-service-test).
+# project: without a ref would load these files from the default branch instead.
+include:
+  - local: jobs/utilities/images.yml
+  - local: jobs/ansible/variables.yml
+  - local: jobs/ansible/setup.yml
+  - local: jobs/ansible/lint.yml
+  - local: jobs/ansible/syntax.yml
+  - local: jobs/ansible/deploy.yml
+  - local: jobs/ansible/rollback.yml
+  - local: jobs/utilities/semantic-version.yml
+
+# ---------------------------------------------------------------------------
+# Job dependency wiring
+# ---------------------------------------------------------------------------
+
+# Included job uses alpine:latest and stage "version". This image has git and jq.
+semantic-version:
+  image:
+    name: $ANSIBLE_IMAGE
+    entrypoint: [""]
+  tags:
+    - k8s-runner
+    - linux
+  before_script:
+    - |
+      set -euo pipefail
+      command -v git >/dev/null 2>&1 || { echo "[ERROR] git is required on ANSIBLE_IMAGE." >&2; exit 1; }
+      git --version
+
+# Lint runs first, independently. The script lives in jobs/ansible/lint.yml.
+lint:ansible:
+  needs: []
+
+# Syntax check is independent but logically follows lint
+syntax:ansible:
+  needs:
+    - job: lint:ansible
+
+# Deploy waits for both quality gates
+deploy:ansible:
+  needs:
+    - job: syntax:ansible
+    - job: semantic-version
+      artifacts: true
+      optional: true
+
+# Rollback is always manual; wired after deploy to have context
+rollback:ansible:
+  needs:
+    - job: deploy:ansible
+      optional: true
+      artifacts: true

@@ -1,0 +1,56 @@
+# ============================================================================
+# TEST TEMPLATE - .NET
+# ============================================================================
+# Purpose: Execute .NET tests and publish test result artifacts
+#
+# Defaults can be overridden from root .gitlab-ci.yml or GitLab CI/CD variables:
+#   DOTNET_TEST_IMAGE          - Docker image for test environment
+#   DOTNET_TEST_TARGET         - Solution/project path to test (default: .)
+#   DOTNET_TEST_CONFIGURATION  - Test configuration (default: Release)
+#   DOTNET_TEST_OPTS           - Additional dotnet test options
+#   DOTNET_TEST_RESULTS_DIR    - Directory for test result files
+#   DOTNET_TEST_CACHE_KEY      - Cache key for NuGet package cache
+#
+# Notes:
+# - Job is interruptible to reduce wasted runner time on superseded pipelines.
+# - Cache policy is pull-push to improve dependency reuse across jobs.
+# ============================================================================
+
+variables:
+  # DOTNET_TEST_IMAGE is defined centrally in jobs/utilities/images.yml
+  DOTNET_TEST_TARGET: "."
+  DOTNET_TEST_CONFIGURATION: "Release"
+  DOTNET_TEST_OPTS: "--nologo --verbosity minimal"
+  DOTNET_TEST_RESULTS_DIR: "TestResults"
+  DOTNET_TEST_CACHE_KEY: "$CI_COMMIT_REF_SLUG"
+  NUGET_PACKAGES: "$CI_PROJECT_DIR/.nuget/packages"
+
+.test-dotnet-base:
+  stage: test
+  image: $DOTNET_TEST_IMAGE
+  interruptible: true
+  retry:
+    max: 1
+    when:
+      - runner_system_failure
+      - stuck_or_timeout_failure
+  cache:
+    key: "$DOTNET_TEST_CACHE_KEY"
+    policy: pull-push
+    when: on_success
+    paths:
+      - .nuget/packages/
+  before_script:
+    - set -euo pipefail
+    - command -v dotnet >/dev/null
+
+test:dotnet:
+  extends: .test-dotnet-base
+  script:
+    - mkdir -p "$DOTNET_TEST_RESULTS_DIR"
+    - dotnet test "$DOTNET_TEST_TARGET" --configuration "$DOTNET_TEST_CONFIGURATION" --no-restore --logger "trx;LogFileName=test-results.trx" --results-directory "$DOTNET_TEST_RESULTS_DIR" $DOTNET_TEST_OPTS
+  artifacts:
+    when: always
+    paths:
+      - $DOTNET_TEST_RESULTS_DIR/
+    expire_in: 1 week

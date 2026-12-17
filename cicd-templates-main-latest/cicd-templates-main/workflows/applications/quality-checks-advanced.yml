@@ -1,0 +1,113 @@
+# ============================================================================
+# ADVANCED QUALITY CHECKS WITH CUSTOM LINTER SELECTION
+# ============================================================================
+# Preset linting profiles for different project types
+#
+# Include this file in your project's .gitlab-ci.yml:
+#
+#   include:
+#     - project: 'myorg/cicd-templates'
+#       file: 'workflows/applications/quality-checks-advanced.yml'
+#
+# Then set QUALITY_PRESET to one of:
+#   - yaml              (YAML linters only)
+#   - infrastructure    (Docker + Kubernetes)
+#   - javascript        (JS/TS + JSON)
+#   - python            (Python linters)
+#   - terraform         (Terraform + IaC)
+#   - security          (Security scanners)
+#   - comprehensive     (All linters, default)
+#
+# This workflow is self-contained and includes all necessary templates.
+# ============================================================================
+
+stages:
+  - quality
+
+include:
+  - project: 'gcp-official/devsecops-platform/cicd-templates'
+    file: 'jobs/utilities/images.yml'
+  - project: 'gcp-official/devsecops-platform/cicd-templates'
+    file: 'jobs/quality/megalinter.yml'
+
+# ============================================================================
+# YAML-ONLY LINTING (for infrastructure-as-code repos)
+# ============================================================================
+# Run YAML_YAMLLINT, V8R, and Prettier for repositories whose primary language is YAML.
+quality:megalinter:yaml-only:
+  extends: .mega-linter-base
+  stage: quality
+  variables:
+    ENABLE_LINTERS: "YAML_YAMLLINT,YAML_V8R,YAML_PRETTIER"
+  rules:
+    - if: '$QUALITY_PRESET == "yaml"'
+
+# ============================================================================
+# DOCKERFILE & KUBERNETES LINTING (for container/orchestration repos)
+# ============================================================================
+# Lint Dockerfiles with Hadolint and Kubernetes manifests with Helm/Kubeconform.
+quality:megalinter:infrastructure:
+  extends: .mega-linter-base
+  stage: quality
+  variables:
+    ENABLE_LINTERS: "DOCKERFILE_HADOLINT,DOCKERFILE_DOCKERFILELINT,KUBERNETES_HELM,KUBERNETES_KUBECONFORM"
+  rules:
+    - if: '$QUALITY_PRESET == "infrastructure"'
+
+# ============================================================================
+# JAVASCRIPT/TYPESCRIPT LINTING (for frontend/Node repos)
+# ============================================================================
+# Lint JS/TS sources with ESLint and Prettier, and validate JSON schema.
+quality:megalinter:javascript:
+  extends: .mega-linter-base
+  stage: quality
+  variables:
+    ENABLE_LINTERS: "JAVASCRIPT_ES,JAVASCRIPT_PRETTIER,TYPESCRIPT_ES,TYPESCRIPT_PRETTIER,JSON_JSONLINT"
+  rules:
+    - if: '$QUALITY_PRESET == "javascript"'
+
+# ============================================================================
+# PYTHON LINTING (for Python repos)
+# ============================================================================
+# Run Pylint, Black, Ruff, isort, and mypy for full Python code quality enforcement.
+quality:megalinter:python:
+  extends: .mega-linter-base
+  stage: quality
+  variables:
+    ENABLE_LINTERS: "PYTHON_PYLINT,PYTHON_BLACK,PYTHON_RUFF,PYTHON_ISORT,PYTHON_MYPY"
+  rules:
+    - if: '$QUALITY_PRESET == "python"'
+
+# ============================================================================
+# TERRAFORM & INFRASTRUCTURE-AS-CODE LINTING
+# ============================================================================
+# Lint and security-scan Terraform with TFLint, fmt, Terrascan, and Checkov.
+quality:megalinter:terraform:
+  extends: .mega-linter-base
+  stage: quality
+  variables:
+    ENABLE_LINTERS: "TERRAFORM_TFLINT,TERRAFORM_TERRAFORM_FMT,TERRAFORM_TERRASCAN,TERRAFORM_CHECKOV"
+  rules:
+    - if: '$QUALITY_PRESET == "terraform"'
+
+# ============================================================================
+# REPOSITORY SECURITY SCANNING
+# ============================================================================
+# Scan the entire repository for CVEs, misconfigurations, and leaked secrets.
+quality:megalinter:security:
+  extends: .mega-linter-base
+  stage: quality
+  variables:
+    ENABLE_LINTERS: "REPOSITORY_TRIVY,REPOSITORY_CHECKOV,REPOSITORY_GITLEAKS,REPOSITORY_SEMGREP"
+  rules:
+    - if: '$QUALITY_PRESET == "security"'
+
+# ============================================================================
+# COMPREHENSIVE (ALL LINTERS)
+# ============================================================================
+# Default preset: runs every available MegaLinter linter when QUALITY_PRESET is unset or "comprehensive".
+quality:megalinter:comprehensive:
+  extends: .mega-linter-base
+  stage: quality
+  rules:
+    - if: '$QUALITY_PRESET == "comprehensive" || $QUALITY_PRESET == null'

@@ -1,0 +1,73 @@
+# ============================================================================
+# INSTALL TEMPLATE - Python
+# ============================================================================
+# Purpose: Create a virtual environment and install project dependencies.
+#
+# Defaults can be overridden from root .gitlab-ci.yml or GitLab CI/CD variables:
+#   PYTHON_INSTALL_IMAGE         - Docker image for install environment
+#   PYTHON_REQUIREMENTS_FILE     - Primary requirements file (default: requirements.txt)
+#   PYTHON_REQUIREMENTS_DEV_FILE - Optional dev/test requirements file
+#   PYTHON_INSTALL_OPTS          - Additional pip install options
+#   PYTHON_VENV_DIR              - Virtual environment directory (default: .venv)
+#   PYTHON_INSTALL_CACHE_KEY     - Cache key for pip cache
+#   PYTHON_PIP_CACHE_DIR         - pip cache directory path
+#
+# Notes:
+# - Extends .python-setup to configure JFrog-backed pip index when JFROG_URL is set.
+# - Runs pip check after install to surface dependency conflicts early.
+# - Installs python-build when pyproject.toml is present so the package job works.
+# ============================================================================
+
+.install-python-base:
+  extends: .python-setup
+  stage: install
+  image: $PYTHON_INSTALL_IMAGE
+  interruptible: true
+  retry:
+    max: 1
+    when:
+      - runner_system_failure
+      - stuck_or_timeout_failure
+  cache:
+    key: "$PYTHON_INSTALL_CACHE_KEY"
+    policy: pull-push
+    when: on_success
+    paths:
+      - .cache/pip/
+
+install:python:
+  extends: .install-python-base
+  script:
+    - |
+      if [ ! -f "$PYTHON_REQUIREMENTS_FILE" ]; then
+        echo "[ERROR] Requirements file not found: $PYTHON_REQUIREMENTS_FILE" >&2
+        exit 1
+      fi
+    # Always recreate the venv so each pipeline job starts from a clean, reproducible environment.
+    - rm -rf "$PYTHON_VENV_DIR"
+    - python -m venv "$PYTHON_VENV_DIR"
+    - . "$PYTHON_VENV_DIR/bin/activate"
+    - python -m pip install --cache-dir "$PYTHON_PIP_CACHE_DIR" $PYTHON_INSTALL_OPTS -r "$PYTHON_REQUIREMENTS_FILE"
+    - |
+      if [ -n "${PYTHON_REQUIREMENTS_DEV_FILE:-}" ]; then
+        if [ ! -f "$PYTHON_REQUIREMENTS_DEV_FILE" ]; then
+          echo "[ERROR] Optional dev requirements file was provided but not found: $PYTHON_REQUIREMENTS_DEV_FILE" >&2
+          exit 1
+        fi
+        python -m pip install --cache-dir "$PYTHON_PIP_CACHE_DIR" $PYTHON_INSTALL_OPTS -r "$PYTHON_REQUIREMENTS_DEV_FILE"
+      fi
+    - |
+      # Install python-build only when pyproject.toml is present but the module is absent from requirements.
+      if [ -f "pyproject.toml" ] && ! python -m build --version >/dev/null 2>&1; then
+        echo "[INFO] Installing python-build for pyproject-based package build"
+        python -m pip install --cache-dir "$PYTHON_PIP_CACHE_DIR" $PYTHON_INSTALL_OPTS build
+      fi
+    # Verify all installed packages have compatible dependencies; surfaces conflicts before they cause runtime errors.
+    - python -m pip check
+    - echo "Python dependency installation completed successfully"
+  artifacts:
+    when: on_success
+    paths:
+      - $PYTHON_VENV_DIR/
+    expire_in: 1 hour
+    untracked: false

@@ -1,0 +1,36 @@
+# ============================================================================
+# TERRAFORM FORMAT TEMPLATE
+# ============================================================================
+# Purpose: Enforce canonical Terraform formatting in CI.
+#
+# Defaults can be overridden from root .gitlab-ci.yml or GitLab CI/CD variables:
+#   TERRAFORM_IMAGE         - Docker image used for Terraform jobs (defined centrally in jobs/utilities/images.yml)
+#   TF_ROOT                 - Terraform working directory
+#   TERRAFORM_FMT_OPTS      - Additional terraform fmt options
+#   TERRAFORM_FMT_RECURSIVE - Run formatting recursively (true/false)
+# ============================================================================
+
+.terraform-fmt-base:
+  extends: .terraform-job-base
+  stage: quality
+  before_script:
+    - set -euo pipefail
+    - terraform version
+    - test -d "$TF_ROOT"
+
+fmt:terraform:
+  extends: .terraform-fmt-base
+  script:
+    - cd "$TF_ROOT"
+    - |
+      if [ "$TERRAFORM_FMT_RECURSIVE" = "true" ]; then
+        terraform fmt -recursive $TERRAFORM_FMT_OPTS
+      else
+        terraform fmt $TERRAFORM_FMT_OPTS
+      fi
+  rules:
+    - if: $CI_COMMIT_BRANCH
+      exists:
+        - "**/*.tf"
+        - "**/*.tfvars"
+

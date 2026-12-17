@@ -1,0 +1,78 @@
+# ============================================================================
+# TEST TEMPLATE - Python
+# ============================================================================
+# Purpose: Execute Python tests and publish test result artifacts.
+#
+# Defaults can be overridden from root .gitlab-ci.yml or GitLab CI/CD variables:
+#   PYTHON_TEST_IMAGE          - Docker image for test environment
+#   PYTHON_VENV_DIR            - Virtual environment directory
+#   PYTHON_TEST_PATH           - Test path or package (default: tests)
+#   PYTHON_TEST_RESULTS_DIR    - Directory for test result files
+#   PYTHON_TEST_CACHE_KEY      - Cache key for pip cache
+#   PYTHON_TEST_PYTHONPATH     - Additional Python import paths (':' separated)
+#
+# Notes:
+# - Prefers pytest when available; falls back to unittest discovery.
+# - If PYTHON_TEST_PYTHONPATH is not set and ./src exists, ./src is added.
+# ============================================================================
+
+.test-python-base:
+  stage: test
+  image: $PYTHON_TEST_IMAGE
+  interruptible: true
+  retry:
+    max: 1
+    when:
+      - runner_system_failure
+      - stuck_or_timeout_failure
+  cache:
+    key: "$PYTHON_TEST_CACHE_KEY"
+    policy: pull
+    when: on_success
+    paths:
+      - .cache/pip/
+  before_script:
+    - set -euo pipefail
+    - command -v python >/dev/null
+    - |
+      if [ ! -f "$PYTHON_VENV_DIR/bin/activate" ]; then
+        echo "[ERROR] Virtual environment not found at $PYTHON_VENV_DIR. Ensure install:python ran successfully." >&2
+        exit 1
+      fi
+    - . "$PYTHON_VENV_DIR/bin/activate"
+    - |
+      # Auto-add src/ to PYTHONPATH for src-layout projects to avoid manual PYTHON_TEST_PYTHONPATH config.
+      _EXTRA_PYTHONPATH="${PYTHON_TEST_PYTHONPATH:-}"
+      if [ -z "${_EXTRA_PYTHONPATH}" ] && [ -d "${CI_PROJECT_DIR}/src" ]; then
+        _EXTRA_PYTHONPATH="${CI_PROJECT_DIR}/src"
+      fi
+
+      if [ -n "${_EXTRA_PYTHONPATH}" ]; then
+        export PYTHONPATH="${_EXTRA_PYTHONPATH}${PYTHONPATH:+:${PYTHONPATH}}"
+        echo "[INFO] test PYTHONPATH=${_EXTRA_PYTHONPATH}"
+      else
+        echo "[INFO] test PYTHONPATH unchanged"
+      fi
+
+test:python:
+  extends: .test-python-base
+  needs:
+    - job: install:python
+      artifacts: true
+  script:
+    - mkdir -p "$PYTHON_TEST_RESULTS_DIR"
+    - |
+      # Run pytest and emit JUnit XML for GitLab test reports; fall back to unittest discovery when pytest is absent.
+      if command -v pytest >/dev/null 2>&1; then
+        pytest "$PYTHON_TEST_PATH" --junitxml="$PYTHON_TEST_RESULTS_DIR/junit.xml"
+      else
+        python -m unittest discover -s "$PYTHON_TEST_PATH"
+      fi
+  artifacts:
+    when: always
+    reports:
+      junit:
+        - $PYTHON_TEST_RESULTS_DIR/junit.xml
+    paths:
+      - $PYTHON_TEST_RESULTS_DIR/
+    expire_in: 1 week

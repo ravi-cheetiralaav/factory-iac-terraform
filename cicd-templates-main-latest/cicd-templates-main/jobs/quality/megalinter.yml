@@ -1,0 +1,68 @@
+# ============================================================================
+# MEGALINTER JOB TEMPLATE
+# ============================================================================
+# Purpose: Execute comprehensive linting and code quality checks using MegaLinter
+# 
+# MegaLinter is a linter aggregator that runs 70+ linters on all file types
+# More info at https://megalinter.io/
+# Schema: https://megalinter.io/latest/json-schemas/configuration.html#ENABLE_LINTERS
+#
+# Variables to override:
+#   MEGALINTER_IMAGE         - MegaLinter Docker image (default: ghcr.io/oxsecurity/megalinter:v9)
+#   DEFAULT_WORKSPACE        - Workspace directory (default: $CI_PROJECT_DIR)
+#   ENABLE_LINTERS           - CSV list of linters to run (default: all enabled)
+#                              Examples: "YAML_YAMLLINT" or "YAML_YAMLLINT,YAML_V8R"
+#                              See full list at https://megalinter.io/latest/json-schemas/configuration.html#ENABLE_LINTERS
+#   DISABLE_LINTERS          - CSV list of linters to disable (default: none)
+#   MEGALINTER_CONFIG        - Config file path (default: .mega-linter.yml at repo root)
+#   FAIL_ON_ERRORS           - Fail pipeline on errors (default: true)
+#
+# Notes:
+# - Job is marked interruptible to reduce wasted runner time
+# - Artifacts are always collected for reporting and analysis
+# - MegaLinter generates HTML reports in megalinter-reports/ directory
+# - When ENABLE_LINTERS is set, ONLY those linters will run
+# - When DISABLE_LINTERS is set, those linters are skipped
+#
+# Examples:
+#   # Run only YAML linting
+#   ENABLE_LINTERS: "YAML_YAMLLINT"
+#
+#   # Run YAML and JSON linting
+#   ENABLE_LINTERS: "YAML_YAMLLINT,JSON_JSONLINT"
+#
+#   # Run all but skip Markdown linting
+#   DISABLE_LINTERS: "MARKDOWN_MARKDOWNLINT"
+# ============================================================================
+
+.mega-linter-base:
+  stage: quality
+  image: $MEGALINTER_IMAGE
+  interruptible: true
+  allow_failure: false
+  artifacts:
+    when: always
+    paths:
+      - megalinter-reports/
+    reports:
+      junit: megalinter-reports/junit.xml
+    expire_in: 1 week
+  variables:
+    # MegaLinter core configuration
+    DEFAULT_WORKSPACE: $CI_PROJECT_DIR
+    # Linter selection (override to run specific linters only)
+    # ENABLE_LINTERS: "" (empty = all linters enabled by default)
+    # DISABLE_LINTERS: "" (empty = no linters disabled)
+    # Uncomment to fail on warnings (stricter enforcement)
+    # FAIL_ON_WARNINGS: "true"
+  script:
+    - set -euo pipefail
+    - |
+      # Display active linter configuration
+      if [ -n "${ENABLE_LINTERS:-}" ]; then
+        echo "MegaLinter: Running ENABLED linters only: $ENABLE_LINTERS"
+      fi
+      if [ -n "${DISABLE_LINTERS:-}" ]; then
+        echo "MegaLinter: DISABLED linters: $DISABLE_LINTERS"
+      fi
+    - /entrypoint.sh

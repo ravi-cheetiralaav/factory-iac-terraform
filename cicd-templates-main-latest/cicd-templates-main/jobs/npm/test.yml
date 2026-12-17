@@ -1,0 +1,41 @@
+# ============================================================================
+# TEST TEMPLATE - NPM
+# ============================================================================
+# Purpose: Run unit tests for Node.js projects and optionally collect reports.
+#
+# Defaults can be overridden from root .gitlab-ci.yml or GitLab CI/CD variables:
+#   NPM_TEST_IMAGE       - Docker image for test environment
+#   NPM_TEST_COMMAND     - Command to run tests
+#   NPM_TEST_RESULTS_DIR - Directory test reporters write results to
+# ============================================================================
+
+.test-npm-base:
+  stage: test
+  image: $NPM_TEST_IMAGE
+  interruptible: true
+  retry:
+    max: 1
+    when:
+      - runner_system_failure
+      - stuck_or_timeout_failure
+  before_script:
+    - set -euo pipefail
+    - command -v node >/dev/null
+    - node --version
+  script:
+    - |
+      if [ ! -f "package.json" ]; then
+        echo "[ERROR] package.json not found" >&2
+        exit 1
+      fi
+    # Ensure results dir exists so the artifact upload never warns on missing path
+    - mkdir -p "${NPM_TEST_RESULTS_DIR:-test-results}"
+    - $NPM_TEST_COMMAND
+  artifacts:
+    when: on_success
+    paths:
+      - $NPM_TEST_RESULTS_DIR
+    expire_in: 3 days
+
+test:npm:
+  extends: .test-npm-base

@@ -1,0 +1,64 @@
+# ============================================================================
+# DOCKER SERVICE WORKFLOW
+# ============================================================================
+# Build → Xray scan → push to docker-trusted-local → startup verify.
+# Uses host Docker on the Linux VM runner (tags: docker, linux). No DinD.
+#
+# Xray: on-demand jf docker scan with watch-docker-quarantine by default
+# (policies: gdc-security-critical, gdc-malicious-packages). Override with
+# XRAY_SCAN_WATCHES / XRAY_SCAN_REPO_PATH / XRAY_SCAN_PROJECT (one only).
+# Push requires a successful scan (not optional).
+#
+# Consumer .gitlab-ci.yml example:
+#
+#   variables:
+#     CICD_TEMPLATES_REF: "main"
+#     JFROG_URL: "https://artifactory.local"
+#     JFROG_DOCKER_REGISTRY: "artifactory.local"
+#     JFROG_DOCKER_REPO: "docker-trusted-local"
+#     DOCKER_IMAGE_NAME: "my-service"   # optional; default is $CI_PROJECT_NAME
+#     BUILD_VERSION: "1.0.0"            # optional; default is v.$CI_PIPELINE_ID
+#     DOCKER_BUILD_DOCKERFILE: "Dockerfile"  # optional; any path in the repo
+#     # JFROG_USER / JFROG_TOKEN: GitLab CI/CD variables (masked)
+#
+#   include:
+#     - project: 'gcp-official/devsecops-platform/cicd-templates'
+#       ref: 'main'
+#       file: 'workflows/applications/docker-service.yml'
+# ============================================================================
+
+stages:
+  - docker-build
+  - container-security
+  - docker-push
+  - verification
+
+include:
+  - local: jobs/utilities/images.yml
+  - local: jobs/jfrog/variables.yml
+  - local: jobs/docker/docker-runner.yml
+  - local: jobs/docker/docker-build.yml
+  - local: jobs/jfrog/jfrog-setup-offline.yml
+  - local: jobs/jfrog/jfrog-docker-setup.yml
+  - local: jobs/jfrog/xray-scan.yml
+  - local: jobs/jfrog/publish-image.yml
+  - local: jobs/docker/docker-startup-verification.yml
+
+# After includes so these override jobs/jfrog/variables.yml placeholders.
+variables:
+  JFROG_DOCKER_REPO: "docker-trusted-local"
+  JFROG_DOCKER_REGISTRY: "artifactory.local"
+  JFROG_URL: "https://artifactory.local"
+  DOCKER_BUILDKIT: "0"
+  XRAY_SCAN_WATCHES: "watch-docker-quarantine"
+
+docker-push:
+  needs:
+    - job: docker-build
+      artifacts: true
+    - job: jfrog-xray-container-scan
+
+verify-jfrog-image-startup:
+  needs:
+    - job: docker-push
+      artifacts: true

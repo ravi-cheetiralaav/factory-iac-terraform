@@ -1,0 +1,80 @@
+# ============================================================================
+# ARTIFACT INTAKE VARIABLES
+# ============================================================================
+# Purpose: Type-to-repo map and defaults for the platform intake workflow.
+#
+# INGEST_PACKAGE_TYPE: nuget, maven, terraform, ansible, packer,
+#   npm, pypi, docker, helm, oci, rpm, debian, alpine, exe, generic-others, kubernetes
+# Implemented: nuget, maven, terraform, ansible, packer, docker, helm, oci,
+#   rpm, debian, alpine, exe, generic-others
+# INGEST_SOURCE_URI: s3://bucket/prefix  (single object or prefix of same type)
+# Change these in the consumer .gitlab-ci.yml variables: block, or in
+# Build → Pipelines → Run pipeline → Variables. This GitLab does not support
+# spec:inputs dropdowns on the project pipeline file.
+# ============================================================================
+
+variables:
+  CICD_TEMPLATES_PROJECT: "platform-consumption/cicd-templates/cicd-templates"
+  CICD_TEMPLATES_REF: "main"
+
+  INGEST_PACKAGE_TYPE: "nuget"
+  INGEST_SOURCE_URI: ""
+  INGEST_IMPLEMENTED_TYPES: "nuget,maven,terraform,ansible,packer,docker,helm,oci,rpm,debian,alpine,exe,generic-others"
+
+  INTAKE_IMAGE: "artifactory.local.environment-gdc.com.au/btp-docker-local/devops-tools:5.0.0"
+  INTAKE_GIT_SSL_NO_VERIFY: "true"
+  # gitlab.internal does not resolve in the cluster. This is the URL the runner uses.
+  INTAKE_GIT_BASE_URL: "http://gitlab-webservice-default.gitlab.svc.cluster.local:8181"
+
+  # GDC object storage. Keys stay in GitLab CI variables, not in this file.
+  # S3_CA_FILE is a file variable containing gdc-solutions-org-ca-bundle.crt.
+  S3_ENDPOINT: "https://objectstorage.gdc-solutions-org.us-west10-a.google.gdch.test"
+  S3_REGION: "us-east-1"
+
+  INTAKE_WORK_DIR: "$CI_PROJECT_DIR/intake-work"
+  INTAKE_RESULTS_JSON: "$CI_PROJECT_DIR/intake-work/results.json"
+  INTAKE_REPORT_MD: "$CI_PROJECT_DIR/intake-work/intake-report.md"
+  INTAKE_SKIP_INFO_TXT: "true"
+  # Xray summary fail threshold (default Critical). See README Intake CI/CD variables.
+  # Note: INGEST_PACKAGE_TYPE=exe skips Xray (raw .exe not indexed in Generic repos).
+  INTAKE_XRAY_FAIL_SEVERITY: "Critical"
+  # Off by default. true = still promote scan_failed (incl. Critical) to trusted;
+  # intake report stays red. Documented in cicd-templates README.
+  INTAKE_PROMOTE_ON_SCAN_FAIL: "false"
+  INTAKE_XRAY_WAIT_SECONDS: "600"
+  INTAKE_XRAY_POLL_SECONDS: "15"
+  # Empty = <JFROG_URL origin>/xray. Set only if Xray is on another base URL.
+  INTAKE_XRAY_URL: ""
+  JFROG_ENFORCE_CONNECTIVITY: "true"
+
+  # Quarantine / trusted keys (must match JFrog UI / UI-CREATED.md)
+  INTAKE_NUGET_QUARANTINE_REPO: "nuget-quarantine-local"
+  INTAKE_NUGET_TRUSTED_REPO: "nuget-trusted-local"
+  INTAKE_NPM_QUARANTINE_REPO: "npm-quarantine-local"
+  INTAKE_NPM_TRUSTED_REPO: "npm-trusted-local"
+  INTAKE_MAVEN_QUARANTINE_REPO: "maven-quarantine-local"
+  INTAKE_MAVEN_TRUSTED_REPO: "maven-trusted-local"
+  INTAKE_PYPI_QUARANTINE_REPO: "pypi-quarantine-local"
+  INTAKE_PYPI_TRUSTED_REPO: "pypi-trusted-local"
+  INTAKE_DOCKER_QUARANTINE_REPO: "docker-quarantine-local"
+  INTAKE_DOCKER_TRUSTED_REPO: "docker-trusted-local"
+  INTAKE_OCI_QUARANTINE_REPO: "oci-quarantine-local"
+  INTAKE_OCI_TRUSTED_REPO: "oci-trusted-local"
+  INTAKE_HELM_QUARANTINE_REPO: "helm-quarantine-local"
+  INTAKE_HELM_TRUSTED_REPO: "helm-trusted-local"
+  INTAKE_TERRAFORM_QUARANTINE_REPO: "terraform-quarantine-local"
+  INTAKE_TERRAFORM_TRUSTED_REPO: "terraform-trusted-local"
+  INTAKE_ANSIBLE_QUARANTINE_REPO: "ansible-quarantine-local"
+  INTAKE_ANSIBLE_TRUSTED_REPO: "ansible-trusted-local"
+  INTAKE_RPM_QUARANTINE_REPO: "rpm-quarantine-local"
+  INTAKE_RPM_TRUSTED_REPO: "rpm-trusted-local"
+  INTAKE_DEBIAN_QUARANTINE_REPO: "debian-quarantine-local"
+  INTAKE_DEBIAN_TRUSTED_REPO: "debian-trusted-local"
+  INTAKE_ALPINE_QUARANTINE_REPO: "alpine-quarantine-local"
+  INTAKE_ALPINE_TRUSTED_REPO: "alpine-trusted-local"
+  INTAKE_GENERIC_QUARANTINE_REPO: "generic-quarantine-local"
+  INTAKE_GENERIC_TRUSTED_REPO: "generic-trusted-local"
+  INTAKE_GENERIC_OTHERS_PREFIX: "others"
+  INTAKE_KUBERNETES_PREFIX: "kubernetes"
+  INTAKE_PACKER_PREFIX: "packer"
+  INTAKE_EXE_PREFIX: "exe"

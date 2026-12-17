@@ -1,0 +1,22 @@
+# ============================================================================
+# PACKER INIT
+# ============================================================================
+# Install plugins from JFrog into PACKER_PLUGIN_PATH. Does not call GitHub.
+
+init:packer:
+  extends:
+    - .packer-job-base
+    - .packer-plugins
+  stage: prepare
+  script:
+    - echo "[INFO] Packer plugins ready (re-fetched in validate/build)"
+  artifacts:
+    when: on_success
+    expire_in: 1 day
+    paths:
+      - .packer/plugins/
+  rules:
+    - if: '$CI_COMMIT_BRANCH && $JFROG_URL'
+      exists:
+        - "**/*.pkr.hcl"
+    - when: never

@@ -1,0 +1,44 @@
+# ============================================================================
+# JAVA/MAVEN VARIABLES CATALOG
+# ============================================================================
+# Purpose: Centralize Java/Maven-related CI/CD variables used by Java job
+#          templates and workflows.
+#
+# Usage:
+#   include:
+#     - project: 'gcp-official/devsecops-platform/cicd-templates'
+#       file: 'jobs/java/variables.yml'
+#
+# Notes:
+# - These defaults can be overridden in root .gitlab-ci.yml or in GitLab
+#   CI/CD variables.
+# - Keep this file included before Java Maven job templates.
+# ============================================================================
+
+variables:
+  # Java images moved to centralized images catalog (jobs/utilities/images.yml)
+
+  # -- Shared Maven behavior -------------------------------------------------
+  MAVEN_OPTS: "-Dmaven.repo.local=$CI_PROJECT_DIR/.m2/repository"
+  MAVEN_CLI_OPTS: "--batch-mode --errors --fail-at-end --no-transfer-progress -s $CI_PROJECT_DIR/.m2/settings.xml"
+  SUREFIRE_REPORT_VERSION : "3.5.4"
+  # -- Build defaults --------------------------------------------------------
+  ARTIFACT_PATH: "target/"
+  BUILD_CHECKSTYLE_OPTS: "-Dcheckstyle.skip=true"
+  BUILD_CACHE_KEY: "$CI_COMMIT_REF_SLUG"
+
+  # -- Test defaults ---------------------------------------------------------
+  TEST_MAVEN_CLI_OPTS: "--batch-mode --errors --fail-at-end --no-transfer-progress -s $CI_PROJECT_DIR/.m2/settings.xml"
+  TEST_CHECKSTYLE_OPTS: "-Dcheckstyle.skip=true"
+  TEST_CACHE_KEY: "$CI_COMMIT_REF_SLUG"
+
+  # -- Package defaults ------------------------------------------------------
+  PACKAGE_MAVEN_CLI_OPTS: "--batch-mode --errors --fail-at-end --no-transfer-progress -s $CI_PROJECT_DIR/.m2/settings.xml"
+  PACKAGE_SKIP_TESTS_OPTS: "-DskipTests"
+  PACKAGE_CHECKSTYLE_OPTS: "-Dcheckstyle.skip=true"
+  PACKAGE_ARTIFACT_PATH: "target/*.jar"
+  PACKAGE_CACHE_KEY: "$CI_COMMIT_REF_SLUG"
+
+  # -- JFrog Artifactory mirror defaults ------------------------------------
+  MAVEN_MIRROR_URL: "https://artifactory.local/artifactory/maven-trusted-local"
+  MAVEN_ENFORCE_JFROG_ONLY: "true"

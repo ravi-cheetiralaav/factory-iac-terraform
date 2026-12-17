@@ -1,0 +1,47 @@
+# ============================================================================
+# NODE / NPM SHARED SETUP TEMPLATE
+# ============================================================================
+# Purpose: Reusable Node/npm `before_script` for Node jobs. Sets up registry
+#          configuration (JFrog or default) and verifies Node/npm are present.
+#
+# This hidden template is intended to be included before Node job templates
+# and extended by build/test/install/publish base jobs.
+# ============================================================================
+
+.node-setup:
+  before_script:
+    - set -euo pipefail
+    - command -v node >/dev/null
+    - command -v npm >/dev/null
+    - node --version
+    - npm --version
+    - |
+      _ENFORCE_JFROG_ONLY="${NPM_ENFORCE_JFROG_ONLY:-false}"
+      _NPM_REGISTRY_URL="${NPM_REGISTRY_URL:-}"
+      _NPM_REPO="${NPM_REGISTRY_REPO:-${NPM_REGISTRY_PATH:-npm-local}}"
+
+      if [ -z "${_NPM_REGISTRY_URL}" ] && [ -n "${JFROG_URL:-}" ]; then
+        # Derive JFrog npm registry URL from JFROG_URL + repo name when no explicit URL is set.
+        _NPM_REGISTRY_URL="${JFROG_URL%/}/artifactory/api/npm/${_NPM_REPO}/"
+      fi
+
+      if [ "${_ENFORCE_JFROG_ONLY}" = "true" ] && [ -z "${_NPM_REGISTRY_URL}" ]; then
+        echo "[ERROR] NPM_ENFORCE_JFROG_ONLY=true requires NPM_REGISTRY_URL or JFROG_URL" >&2
+        exit 1
+      fi
+
+      if [ -n "${_NPM_REGISTRY_URL}" ]; then
+        [ -n "${JFROG_TOKEN:-}" ] || {
+          echo "[ERROR] JFROG_TOKEN is required when using JFrog npm registry" >&2
+          exit 1
+        }
+
+        # Write project-scoped .npmrc; avoids mutating the runner's global npm config
+        # Extract only the hostname so the auth token scope in .npmrc matches exactly.
+        _NPM_HOST="$(printf '%s' "${_NPM_REGISTRY_URL}" | sed -E 's#^https?://([^/]+)/?.*$#\1#')"
+        printf "registry=%s\n//%s:_authToken=%s\n" \
+          "${_NPM_REGISTRY_URL}" "${_NPM_HOST}" "${JFROG_TOKEN}" > .npmrc
+        echo "[INFO] npm registry configured for JFrog Artifactory via .npmrc"
+      else
+        echo "[WARN] No npm registry configured; using default npm registry"
+      fi

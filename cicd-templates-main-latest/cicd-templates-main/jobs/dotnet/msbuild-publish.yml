@@ -1,0 +1,59 @@
+# ============================================================================
+# PUBLISH TEMPLATE - MSBuild
+# ============================================================================
+# Purpose: Publish application outputs using MSBuild publish target
+#
+# Defaults can be overridden from root .gitlab-ci.yml or GitLab CI/CD variables:
+#   MSBUILD_PUBLISH_IMAGE         - Docker image for publish environment
+#   MSBUILD_PUBLISH_TARGET        - Solution/project path to publish (default: .)
+#   MSBUILD_PUBLISH_CONFIGURATION - Publish configuration (default: Release)
+#   MSBUILD_PUBLISH_OUTPUT_DIR    - Publish output directory
+#   MSBUILD_PUBLISH_OPTS          - Additional MSBuild publish options
+#   MSBUILD_PUBLISH_CACHE_KEY     - Cache key for NuGet package cache
+#
+# Notes:
+# - MSBUILD_PUBLISH_IMAGE is defined centrally in jobs/utilities/images.yml
+# - Job is interruptible to reduce wasted runner time on superseded pipelines.
+# - Cache policy is pull-push to improve dependency reuse across jobs.
+# ============================================================================
+
+variables:
+  MSBUILD_PUBLISH_TARGET: "."
+  MSBUILD_PUBLISH_CONFIGURATION: "Release"
+  MSBUILD_PUBLISH_OUTPUT_DIR: "publish"
+  MSBUILD_PUBLISH_OPTS: "/nologo /v:minimal"
+  MSBUILD_PUBLISH_CACHE_KEY: "$CI_COMMIT_REF_SLUG"
+  NUGET_PACKAGES: "$CI_PROJECT_DIR/.nuget/packages"
+
+.publish-msbuild-base:
+  stage: publish
+  image: $MSBUILD_PUBLISH_IMAGE
+  interruptible: true
+  retry:
+    max: 1
+    when:
+      - runner_system_failure
+      - stuck_or_timeout_failure
+  cache:
+    key: "$MSBUILD_PUBLISH_CACHE_KEY"
+    policy: pull-push
+    when: on_success
+    paths:
+      - .nuget/packages/
+  before_script:
+    - set -euo pipefail
+    - command -v dotnet >/dev/null
+
+publish:msbuild:
+  extends: .publish-msbuild-base
+  rules:
+    - if: $CI_COMMIT_REF_PROTECTED == "true"
+      when: on_success
+    - when: never
+  script:
+    - dotnet msbuild "$MSBUILD_PUBLISH_TARGET" /t:Publish /p:Configuration="$MSBUILD_PUBLISH_CONFIGURATION" /p:PublishDir="$MSBUILD_PUBLISH_OUTPUT_DIR" /p:Restore=false $MSBUILD_PUBLISH_OPTS
+  artifacts:
+    paths:
+      - $MSBUILD_PUBLISH_OUTPUT_DIR/
+    expire_in: 1 hour
+    untracked: false

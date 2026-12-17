@@ -1,0 +1,183 @@
+# ============================================================================
+# JFROG RELEASE BUNDLE - Terraform plan
+# ============================================================================
+# One Release Bundle v2 whose spec is the published plan files:
+#   $JFROG_REPO/$CI_PROJECT_NAME/$ENVIRONMENT/$CI_PIPELINE_ID/
+#
+# Evidence job attaches:
+#   bundle  <- provenance.json from provenance-terraform.yml
+#   plan    <- Checkov JSON from security:checkov
+#
+# Required: JFROG_URL, JFROG_USER, JFROG_TOKEN, JFROG_REPO
+# Signing at creation is applied only when JFROG_SIGNING_KEY is set.
+# Evidence runs only when both of these are set:
+#   JFROG_EVIDENCE_PRIVATE_KEY (GitLab file variable, private key PEM)
+#   JFROG_EVIDENCE_KEY_ALIAS
+# ============================================================================
+
+.jfrog-rb-terraform-base:
+  extends: .jfrog-cli-setup-offline
+  image:
+    name: $TERRAFORM_IMAGE
+    entrypoint: [""]
+  tags:
+    - k8s-runner
+    - linux
+  stage: release-bundle
+
+jfrog-release-bundle-terraform:
+  extends: .jfrog-rb-terraform-base
+  rules:
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $JFROG_URL && $JFROG_USER && $JFROG_TOKEN && $JFROG_REPO'
+      when: on_success
+    - when: never
+  needs:
+    - job: jfrog-publish-artifact
+      artifacts: true
+  script:
+    - set -euo pipefail
+    - |
+      NAME_PREFIX="${RELEASE_NAME:-$CI_PROJECT_NAME}"
+      if [ -n "${JFROG_RB_NAME:-}" ]; then
+        RB_NAME="$JFROG_RB_NAME"
+      else
+        RB_NAME="${NAME_PREFIX}-terraform-plan"
+        if [ -n "${RELEASE_NUMBER:-}" ]; then
+          RB_NAME="${RB_NAME}-${RELEASE_NUMBER}"
+        fi
+      fi
+      if [ -n "${JFROG_RB_VERSION:-}" ]; then
+        RB_VERSION="$JFROG_RB_VERSION"
+      elif [ -n "${RELEASE_NAME:-}" ]; then
+        RB_VERSION="${RELEASE_NAME}-${CI_PIPELINE_ID}"
+      else
+        RB_VERSION="${ENVIRONMENT}-${CI_PIPELINE_ID}"
+      fi
+      PLAN_PATH="${JFROG_REPO}/${CI_PROJECT_NAME}/${ENVIRONMENT}/${CI_PIPELINE_ID}/"
+
+      cat > rb-spec.json <<EOF
+      {
+        "files": [
+          {"pattern": "${PLAN_PATH}*", "recursive": "false"}
+        ]
+      }
+      EOF
+
+      echo ">>> Creating Terraform plan release bundle"
+      echo ">>> Bundle: ${RB_NAME} / ${RB_VERSION}"
+      cat rb-spec.json
+
+      jf release-bundle-create \
+        "${RB_NAME}" \
+        "${RB_VERSION}" \
+        --spec rb-spec.json \
+        ${JFROG_SIGNING_KEY:+--signing-key="${JFROG_SIGNING_KEY}"} \
+        ${JFROG_PROJECT_KEY:+--project="${JFROG_PROJECT_KEY}"}
+  artifacts:
+    paths:
+      - rb-spec.json
+    expire_in: 1 day
+    when: always
+
+jfrog-evidence-terraform:
+  extends: .jfrog-rb-terraform-base
+  rules:
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $JFROG_URL && $JFROG_USER && $JFROG_TOKEN && $JFROG_EVIDENCE_PRIVATE_KEY && $JFROG_EVIDENCE_KEY_ALIAS'
+      when: on_success
+    - when: never
+  needs:
+    - job: jfrog-release-bundle-terraform
+    - job: security:checkov
+      artifacts: true
+    - job: provenance:terraform
+      artifacts: true
+  script:
+    - set -euo pipefail
+    - |
+      NAME_PREFIX="${RELEASE_NAME:-$CI_PROJECT_NAME}"
+      PLAN_SUFFIX="${RELEASE_NAME:-$ENVIRONMENT}"
+      if [ -n "${JFROG_RB_NAME:-}" ]; then
+        RB_NAME="$JFROG_RB_NAME"
+      else
+        RB_NAME="${NAME_PREFIX}-terraform-plan"
+        if [ -n "${RELEASE_NUMBER:-}" ]; then
+          RB_NAME="${RB_NAME}-${RELEASE_NUMBER}"
+        fi
+      fi
+      if [ -n "${JFROG_RB_VERSION:-}" ]; then
+        RB_VERSION="$JFROG_RB_VERSION"
+      elif [ -n "${RELEASE_NAME:-}" ]; then
+        RB_VERSION="${RELEASE_NAME}-${CI_PIPELINE_ID}"
+      else
+        RB_VERSION="${ENVIRONMENT}-${CI_PIPELINE_ID}"
+      fi
+      PROVENANCE_FILE="${JFROG_PROVENANCE_FILE:-provenance.json}"
+      EVIDENCE_DIR="${JFROG_EVIDENCE_DIR:-evidence}"
+      PLAN_PATH="${JFROG_REPO}/${CI_PROJECT_NAME}/${ENVIRONMENT}/${CI_PIPELINE_ID}/${TERRAFORM_PLAN_FILE}-${PLAN_SUFFIX}"
+      mkdir -p "$EVIDENCE_DIR"
+
+      wrap_json() {
+        local json="$1" key="$2" out="$3"
+        { printf '{"%s":' "$key"; cat "$json"; printf '}'; } > "$out"
+      }
+
+      create_bundle_evidence() {
+        echo ">>> Evidence: $1 -> release bundle ${RB_NAME}/${RB_VERSION}"
+        jf evd create \
+          --release-bundle "${RB_NAME}" \
+          --release-bundle-version "${RB_VERSION}" \
+          --predicate "$1" \
+          --predicate-type "$2" \
+          --key "${JFROG_EVIDENCE_PRIVATE_KEY}" \
+          --key-alias "${JFROG_EVIDENCE_KEY_ALIAS}" \
+          ${JFROG_PROJECT_KEY:+--project="${JFROG_PROJECT_KEY}"}
+      }
+
+      create_evidence() {
+        echo ">>> Evidence: $2 -> $1"
+        jf evd create \
+          --subject-repo-path "$1" \
+          --predicate "$2" \
+          --predicate-type "$3" \
+          --key "${JFROG_EVIDENCE_PRIVATE_KEY}" \
+          --key-alias "${JFROG_EVIDENCE_KEY_ALIAS}" \
+          ${JFROG_PROJECT_KEY:+--project="${JFROG_PROJECT_KEY}"}
+        create_bundle_evidence "$2" "$3"
+      }
+
+      COUNT=0
+
+      if [ -f "$PROVENANCE_FILE" ]; then
+        create_bundle_evidence "$PROVENANCE_FILE" \
+          "${JFROG_PROVENANCE_PREDICATE_TYPE:-https://slsa.dev/provenance/v0.2}"
+        COUNT=$((COUNT + 1))
+      else
+        echo "ERROR: ${PROVENANCE_FILE} not found" >&2
+        exit 1
+      fi
+
+      CHECKOV_JSON=""
+      if [ -f "${CHECKOV_REPORT_FILE}" ]; then
+        CHECKOV_JSON="${CHECKOV_REPORT_FILE}"
+      elif [ -f "${CHECKOV_REPORT_FILE}/results_json.json" ]; then
+        CHECKOV_JSON="${CHECKOV_REPORT_FILE}/results_json.json"
+      else
+        CHECKOV_JSON="$(find . -name results_json.json -o -name checkov-report.json -type f | head -1 || true)"
+      fi
+
+      if [ -n "$CHECKOV_JSON" ] && [ -f "$CHECKOV_JSON" ]; then
+        wrap_json "$CHECKOV_JSON" "checkov" "$EVIDENCE_DIR/checkov-report.json"
+        create_evidence "$PLAN_PATH" "$EVIDENCE_DIR/checkov-report.json" \
+          "https://checkov.io/scan-report/v1"
+        COUNT=$((COUNT + 1))
+      else
+        echo "ERROR: Checkov report not found (looked for ${CHECKOV_REPORT_FILE})" >&2
+        exit 1
+      fi
+
+      echo ">>> Created ${COUNT} evidence item(s)"
+  artifacts:
+    paths:
+      - ${JFROG_EVIDENCE_DIR}/
+    expire_in: 1 day
+    when: always

@@ -2,6 +2,5 @@ name: Ansible Playbooks
 path: ansible-playbooks
 group: devsecops
 description: Ansible playbooks
-visibility_level: private
 initialize_with_readme: true
 archive_on_destroy: true

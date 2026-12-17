@@ -1,0 +1,33 @@
+# ============================================================================
+# NPM / Node VARIABLES CATALOG
+# ============================================================================
+# Purpose: Centralize NPM/Node-related CI/CD variables used by npm job
+#          templates and workflows.
+#
+# Usage:
+#   include:
+#     - project: 'gcp-official/devsecops-platform/cicd-templates'
+#       file: 'jobs/npm/variables.yml'
+#
+# Notes:
+# - These are safe defaults and can be overridden in root .gitlab-ci.yml or
+#   GitLab CI/CD variables.
+# - Keep this file included before NPM job templates.
+# ============================================================================
+
+variables:
+  # -- Commands --------------------------------------------------------------
+  NPM_INSTALL_COMMAND: "npm ci"
+  NPM_BUILD_COMMAND: "npm run build"
+  NPM_TEST_COMMAND: "npm test"
+
+  # -- Caching & paths -----------------------------------------------------
+  NPM_INSTALL_CACHE_KEY: "$CI_COMMIT_REF_SLUG"
+  NPM_NODE_MODULES_CACHE_PATH: "node_modules/"
+  NPM_TEST_RESULTS_DIR: "test-results/"
+
+  # -- JFrog / registry defaults -------------------------------------------
+  # NPM_REGISTRY_REPO is used by .node-setup to build the registry URL for
+  # all npm operations (install and publish). Override per-job if needed.
+  NPM_REGISTRY_REPO: "npm-local"
+  NPM_ENFORCE_JFROG_ONLY: "true"

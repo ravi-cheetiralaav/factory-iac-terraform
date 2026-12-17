@@ -1,0 +1,23 @@
+# ============================================================================
+# FLUX OFFLINE SETUP TEMPLATE
+# ============================================================================
+# Purpose: Require flux from the runner image for OCI intake.
+#          devops-tools:5.0.0 includes flux. There is no download fallback.
+#
+# Runs only when INGEST_PACKAGE_TYPE=oci. Other intake types no-op.
+# flux push artifact packs a directory and uploads it. It does not need dockerd.
+# ============================================================================
+
+.flux-setup-offline:
+  script: |
+    set -euo pipefail
+    if [ "${INGEST_PACKAGE_TYPE:-}" != "oci" ]; then
+      echo "[INFO] Skipping flux setup (INGEST_PACKAGE_TYPE=${INGEST_PACKAGE_TYPE:-unset})"
+    else
+      if ! command -v flux >/dev/null 2>&1; then
+        echo "[ERROR] flux is not on PATH. Use devops-tools:5.0.0 or newer." >&2
+        exit 1
+      fi
+      echo "[INFO] Using flux: $(command -v flux)"
+      flux version --client
+    fi

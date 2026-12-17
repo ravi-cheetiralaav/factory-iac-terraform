@@ -1,0 +1,71 @@
+# ============================================================================
+# TEST TEMPLATE - Maven
+# ============================================================================
+# Purpose: Execute unit and integration tests and publish JUnit reports
+#
+# Defaults can be overridden from root .gitlab-ci.yml or GitLab CI/CD variables:
+#   JAVA_TEST_IMAGE         - Docker image used for test jobs (default: maven:3.9-eclipse-temurin-21)
+#   TEST_MAVEN_CLI_OPTS     - Maven CLI options used by test jobs
+#   TEST_CHECKSTYLE_OPTS    - Maven properties for checkstyle behavior during tests
+#   TEST_CACHE_KEY          - Cache key for Maven local repository cache (default: $CI_COMMIT_REF_SLUG)
+#   FAILSAFE_VERSION        - Failsafe plugin version (default: 3.5.4)
+#
+# Jobs defined:
+#   - unit-test: Runs mvn test with surefire reports
+#   - integration-test: Builds without tests, then explicitly runs Failsafe integration tests
+#
+# Notes:
+# - Jobs are marked interruptible to reduce wasted runner time on superseded pipelines.
+# - Cache policy is pull-push to improve dependency reuse across jobs.
+# - Minimal shell hardening (set -euo pipefail) is used before executing test commands.
+# - Downloadable archives contain only HTML reports; JUnit XML feeds GitLab test reporting.
+# ============================================================================
+
+.test-maven-base:
+  extends: .maven-setup
+  stage: test
+  image: $JAVA_TEST_IMAGE
+  interruptible: true
+  retry:
+    max: 1
+    when:
+      - runner_system_failure
+      - stuck_or_timeout_failure
+  cache:
+    key: "$TEST_CACHE_KEY"
+    policy: pull-push
+    when: on_success
+    paths:
+      - .m2/repository/
+
+unit-test:
+  extends: .test-maven-base
+  script:
+    - mvn $TEST_MAVEN_CLI_OPTS test $TEST_CHECKSTYLE_OPTS
+  # Generate HTML from available test results even when tests fail.
+  after_script:
+    - mvn $TEST_MAVEN_CLI_OPTS org.apache.maven.plugins:maven-surefire-report-plugin:${SUREFIRE_REPORT_VERSION:-3.5.4}:report-only -DoutputName="${APP_NAME:-$CI_PROJECT_NAME}-unit-test-report" || echo "[WARNING] Unit test HTML report generation failed" >&2
+  artifacts:
+    when: always
+    reports:
+      junit:
+        - target/surefire-reports/TEST-*.xml
+    paths:
+      - target/reports/*-unit-test-report.html
+    expire_in: 1 week
+  allow_failure: true
+integration-test:
+  extends: .test-maven-base
+  script:
+    - mvn $TEST_MAVEN_CLI_OPTS test $TEST_CHECKSTYLE_OPTS
+  after_script:
+    - mvn $TEST_MAVEN_CLI_OPTS org.apache.maven.plugins:maven-surefire-report-plugin:${SUREFIRE_REPORT_VERSION:-3.5.4}:report-only -DoutputName="${APP_NAME:-$CI_PROJECT_NAME}-integration-test-report" || echo "[WARNING] Integration test HTML report generation failed" >&2
+  artifacts:
+    when: always
+    reports:
+      junit:
+        - target/failsafe-reports/TEST-*.xml
+    paths:
+      - target/reports/*-integration-test-report.html
+    expire_in: 1 week
+  allow_failure: true

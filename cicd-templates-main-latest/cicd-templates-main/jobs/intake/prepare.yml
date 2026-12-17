@@ -1,0 +1,16 @@
+# ============================================================================
+# INTAKE PREPARE
+# ============================================================================
+# Fail fast if type/URI are missing or the type is not implemented yet.
+# ============================================================================
+
+intake:prepare:
+  extends: .intake-job-base
+  stage: prepare
+  script:
+    - !reference [.intake-resolve-scripts, script]
+    - bash "$INTAKE_SCRIPTS/prepare.sh"
+  rules:
+    - if: '$INGEST_SOURCE_URI && $INGEST_PACKAGE_TYPE'
+      when: on_success
+    - when: never

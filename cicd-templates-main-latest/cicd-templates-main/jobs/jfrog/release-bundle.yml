@@ -1,0 +1,260 @@
+# ============================================================================
+# JFROG RELEASE BUNDLE - Maven Artifact + Docker Image in ONE bundle
+# ============================================================================
+# Creates a single Release Bundle v2 whose spec references:
+#   1. Maven artifacts (*.jar) in JFROG_REPO
+#   2. The Docker image (<image>/<version>) in JFROG_DOCKER_REPO
+#
+# Required CI/CD variables:
+#   JFROG_URL, JFROG_TOKEN, JFROG_REPO (e.g., libs-release)
+#   JFROG_DOCKER_REPO (e.g., docker-local)
+#   BUILD_VERSION (or RB_VERSION)
+# Optional:
+#   JFROG_RB_NAME, JFROG_SIGNING_KEY (signing key name, applied at creation)
+#   JFROG_PROJECT_KEY (creates the Release Bundle in this project)
+#   RELEASE_NUMBER    (ServiceNow release, e.g. RLSE01 - appended to the bundle name:
+#                      <JFROG_RB_NAME>-RLSE01; pass it as a pipeline variable)
+#
+# Evidence job (jfrog-evidence-create) - runs after the bundle is created:
+#   Artifact evidence is also attached to the release bundle.
+#   Bundle       <- provenance.json and gl-sast-report.json (bundle only)
+#   JAR          <- original unit/integration HTML reports from maven-test.yml
+#                   (target/reports/*-unit-test-report.html, *-integration-test-report.html)
+#   Docker image <- Xray scan JSON + CycloneDX SBOM from xray-scan.yml
+#                   (XRAY_SCAN_JSON_FILE, XRAY_SCAN_SBOM_FILE)
+#   Required: JFROG_EVIDENCE_PRIVATE_KEY (GitLab File-type variable, private key PEM)
+#             JFROG_EVIDENCE_KEY_ALIAS   (alias of the matching public key in JFrog)
+#             EVIDENCE_ATTACHMENT_ARTIFACTORY_TEMP_PATH (writable repo/path/ for HTML uploads)
+#   Optional: JFROG_EVIDENCE_DIR (default: evidence)
+# ============================================================================
+
+variables:
+  JFROG_RELEASE_BUNDLE_IMAGE: australia-southeast1-docker.pkg.dev/dgip-gcpbl-devsecops-0/gitlab-runner/devops-tools:4.0.0
+  RB_VERSION: "$BUILD_VERSION"
+
+# .jfrog-cli-setup-offline (jobs/jfrog/jfrog-setup-offline.yml) configures jf with an
+# access token (needed by the evidence service, which rejects basic auth) and removes
+# the config afterwards. Requires JFROG_URL, JFROG_USER and JFROG_TOKEN.
+.jfrog-rb-base:
+  extends: .jfrog-cli-setup-offline
+  image: $JFROG_RELEASE_BUNDLE_IMAGE
+  stage: release-bundle
+
+jfrog-release-bundle-signed:
+  extends: .jfrog-rb-base
+  rules:
+    - if: '$JFROG_URL && $JFROG_TOKEN && $JFROG_REPO && $JFROG_DOCKER_REPO'
+      when: on_success
+    - when: never
+  needs:
+    - job: package
+      artifacts: true
+    - job: docker-push
+      optional: true
+  script:
+    - set -euo pipefail
+    - |
+      MAVEN_REPO="${JFROG_REPO:-libs-release}"
+      PROJECT_NAME="${CI_PROJECT_NAME}"
+      DOCKER_IMAGE="${CI_PROJECT_NAME}"
+      RB_VERSION="${RB_VERSION:-v.${CI_PIPELINE_ID}}"
+      RB_NAME="${JFROG_RB_NAME:-${PROJECT_NAME}-release-bundle}"
+      # Optional ServiceNow release number (e.g. RLSE01) appended to the bundle name
+      if [ -n "${RELEASE_NUMBER:-}" ]; then
+        case "$RELEASE_NUMBER" in
+          *[!A-Za-z0-9._-]*) echo "ERROR: RELEASE_NUMBER '$RELEASE_NUMBER' may only contain letters, digits, '.', '_' and '-'" >&2; exit 1 ;;
+        esac
+        RB_NAME="${RB_NAME}-${RELEASE_NUMBER}"
+      fi
+
+      # Same location jfrog-publish-artifact uploads this pipeline's jar to,
+      # so only this release's jar is included (not older versions).
+      JAR_PATH="${JFROG_TARGET_PATH:-${MAVEN_REPO}/${PROJECT_NAME}/${BUILD_VERSION:-${CI_PIPELINE_ID}}/}"
+
+      cat > rb-spec.json <<EOF
+      {
+        "files": [
+          {"pattern": "${JAR_PATH%/}/*.jar", "recursive": "false"},
+          {"pattern": "${JFROG_DOCKER_REPO}/${DOCKER_IMAGE}/${RB_VERSION}/*"},
+          {"pattern": "${JFROG_DOCKER_REPO}/${DOCKER_IMAGE}-config/${RB_VERSION}/*"}
+        ]
+      }
+      EOF
+
+      echo ">>> Creating Release Bundle (Maven + Docker)"
+      echo ">>> Bundle: ${RB_NAME} / ${RB_VERSION}"
+      cat rb-spec.json
+
+      # Release Bundle v2 signs at creation; there is no separate sign command
+      jf release-bundle-create \
+        "${RB_NAME}" \
+        "${RB_VERSION}" \
+        --spec rb-spec.json \
+        ${JFROG_SIGNING_KEY:+--signing-key="${JFROG_SIGNING_KEY}"} \
+        ${JFROG_PROJECT_KEY:+--project="${JFROG_PROJECT_KEY}"}
+
+  artifacts:
+    paths:
+      - rb-spec.json
+    expire_in: 1 day
+    when: always
+
+# Attaches signed evidence to the artifacts referenced by the release bundle:
+#   - the JAR          : unit + integration test reports
+#   - the Docker image : Xray scan result + CycloneDX SBOM
+jfrog-evidence-create:
+  extends: .jfrog-rb-base
+  rules:
+    - if: '$JFROG_URL && $JFROG_TOKEN && $JFROG_REPO && $JFROG_DOCKER_REPO && $JFROG_EVIDENCE_PRIVATE_KEY && $JFROG_EVIDENCE_KEY_ALIAS'
+      when: on_success
+    - when: never
+  needs:
+    - job: jfrog-release-bundle-signed
+    - job: unit-test
+      artifacts: true
+    - job: integration-test
+      artifacts: true
+      optional: true
+    - job: jfrog-xray-container-scan
+      artifacts: true
+    # Only runs on protected refs, so it may be absent
+    - job: provenance
+      artifacts: true
+      optional: true
+    - job: semgrep-sast
+      artifacts: true
+      optional: true
+  script:
+    - set -euo pipefail
+    - |
+      MAVEN_REPO="${JFROG_REPO:-libs-release}"
+      PROJECT_NAME="${CI_PROJECT_NAME}"
+      DOCKER_IMAGE="${CI_PROJECT_NAME}"
+      RB_VERSION="${RB_VERSION:-v.${CI_PIPELINE_ID}}"
+      RB_NAME="${JFROG_RB_NAME:-${PROJECT_NAME}-release-bundle}"
+      # Must match jfrog-release-bundle-signed: optional ServiceNow release number suffix
+      [ -n "${RELEASE_NUMBER:-}" ] && RB_NAME="${RB_NAME}-${RELEASE_NUMBER}"
+      PROVENANCE_FILE="${JFROG_PROVENANCE_FILE:-provenance.json}"
+      EVIDENCE_DIR="${JFROG_EVIDENCE_DIR:-evidence}"
+      mkdir -p "$EVIDENCE_DIR"
+
+      # Must match the locations used by jfrog-release-bundle-signed
+      JAR_PATH="${JFROG_TARGET_PATH:-${MAVEN_REPO}/${PROJECT_NAME}/${BUILD_VERSION:-${CI_PIPELINE_ID}}/}"
+      DOCKER_MANIFEST_PATH="${JFROG_DOCKER_REPO}/${DOCKER_IMAGE}/${RB_VERSION}/manifest.json"
+
+      # The JSON predicate records the checksum; the original HTML is an attachment.
+      describe_html_report() {
+        local html="$1" out="$2"
+        printf '{"mediaType":"text/html","sha256":"%s"}' \
+          "$(sha256sum "$html" | cut -d' ' -f1)" > "$out"
+      }
+
+      # Predicates must be JSON objects; Xray scan output may be a top-level array, so nest it.
+      wrap_json() {
+        local json="$1" key="$2" out="$3"
+        { printf '{"%s":' "$key"; cat "$json"; printf '}'; } > "$out"
+      }
+
+      # create_bundle_evidence <predicate-file> <predicate-type> [attachment-file]
+      create_bundle_evidence() {
+        echo ">>> Evidence: $1 -> release bundle ${RB_NAME}/${RB_VERSION}"
+        local attachment="${3:-}"
+        jf evd create \
+          --release-bundle "${RB_NAME}" \
+          --release-bundle-version "${RB_VERSION}" \
+          --predicate "$1" \
+          --predicate-type "$2" \
+          ${attachment:+--attach-local="${attachment}"} \
+          --key "${JFROG_EVIDENCE_PRIVATE_KEY}" \
+          --key-alias "${JFROG_EVIDENCE_KEY_ALIAS}" \
+          ${JFROG_PROJECT_KEY:+--project="${JFROG_PROJECT_KEY}"}
+      }
+
+      # create_evidence <subject-repo-path> <predicate-file> <predicate-type> [attachment-file]
+      # Attaches to the artifact and also to the release bundle.
+      create_evidence() {
+        echo ">>> Evidence: $2 -> $1"
+        local attachment="${4:-}"
+        jf evd create \
+          --subject-repo-path "$1" \
+          --predicate "$2" \
+          --predicate-type "$3" \
+          ${attachment:+--attach-local="${attachment}"} \
+          --key "${JFROG_EVIDENCE_PRIVATE_KEY}" \
+          --key-alias "${JFROG_EVIDENCE_KEY_ALIAS}" \
+          ${JFROG_PROJECT_KEY:+--project="${JFROG_PROJECT_KEY}"}
+        create_bundle_evidence "$2" "$3" "$attachment"
+      }
+
+      COUNT=0
+      # ---- Release bundle: GitLab SAST report -----------------------------
+      if [ -f gl-sast-report.json ]; then
+        create_bundle_evidence "gl-sast-report.json" \
+          "https://gitlab.com/security-products/sast/v1"
+        COUNT=$((COUNT + 1))
+      else
+        echo "WARNING: gl-sast-report.json not found; skipping SAST evidence" >&2
+      fi
+
+      # ---- Release bundle: SLSA provenance (from provenance.yml) -----------
+      if [ -f "$PROVENANCE_FILE" ]; then
+        create_bundle_evidence "$PROVENANCE_FILE" \
+          "${JFROG_PROVENANCE_PREDICATE_TYPE:-https://slsa.dev/provenance/v0.2}"
+        COUNT=$((COUNT + 1))
+      else
+        echo "WARNING: ${PROVENANCE_FILE} not found (provenance job runs on protected refs only); skipping provenance evidence" >&2
+      fi
+
+      # ---- JAR: unit + integration test reports ----------------------------
+      JAR_SUBJECT="$(jf rt search "${JAR_PATH%/}/*.jar" --recursive=false \
+        | grep -o '"path": *"[^"]*"' | head -1 | sed 's/.*: *"\(.*\)"/\1/')"
+      if [ -z "$JAR_SUBJECT" ]; then
+        echo "ERROR: no JAR found at ${JAR_PATH%/}/*.jar" >&2
+        exit 1
+      fi
+
+      for report in target/reports/*-unit-test-report.html; do
+        [ -f "$report" ] || continue
+        describe_html_report "$report" "$EVIDENCE_DIR/unit-test-report.json"
+        create_evidence "$JAR_SUBJECT" "$EVIDENCE_DIR/unit-test-report.json" \
+          "https://jfrog.com/evidence/unit-test-report/v1" "$report"
+        COUNT=$((COUNT + 1))
+      done
+
+      for report in target/reports/*-integration-test-report.html; do
+        [ -f "$report" ] || continue
+        describe_html_report "$report" "$EVIDENCE_DIR/integration-test-report.json"
+        create_evidence "$JAR_SUBJECT" "$EVIDENCE_DIR/integration-test-report.json" \
+          "https://jfrog.com/evidence/integration-test-report/v1" "$report"
+        COUNT=$((COUNT + 1))
+      done
+
+      # ---- Docker image: Xray scan + CycloneDX SBOM ------------------------
+      if [ -f "${XRAY_SCAN_JSON_FILE}" ]; then
+        wrap_json "${XRAY_SCAN_JSON_FILE}" "xrayScan" "$EVIDENCE_DIR/xray-scan.json"
+        create_evidence "$DOCKER_MANIFEST_PATH" "$EVIDENCE_DIR/xray-scan.json" \
+          "https://jfrog.com/evidence/container-scan-report/v1"
+        COUNT=$((COUNT + 1))
+      else
+        echo "WARNING: ${XRAY_SCAN_JSON_FILE} not found; skipping Xray scan evidence" >&2
+      fi
+
+      if [ -f "${XRAY_SCAN_SBOM_FILE}" ]; then
+        wrap_json "${XRAY_SCAN_SBOM_FILE}" "xrayScan" "$EVIDENCE_DIR/xray-scan.cyclonedx.json"
+        create_evidence "$DOCKER_MANIFEST_PATH" "$EVIDENCE_DIR/xray-scan.cyclonedx.json" \
+          "https://jfrog.com/evidence/container-sbom-report/v1"
+        COUNT=$((COUNT + 1))
+      else
+        echo "WARNING: ${XRAY_SCAN_SBOM_FILE} not found; skipping additional Xray scan evidence" >&2
+      fi
+
+      if [ "$COUNT" -eq 0 ]; then
+        echo "ERROR: no evidence was created" >&2
+        exit 1
+      fi
+      echo ">>> Created ${COUNT} evidence item(s)"
+  artifacts:
+    paths:
+      - ${JFROG_EVIDENCE_DIR}/
+    expire_in: 1 day
+    when: always

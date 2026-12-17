@@ -1,0 +1,181 @@
+# ============================================================================
+# SEMANTIC VERSION TEMPLATE
+# ============================================================================
+# Purpose: Calculate a semantic version and export it as a dotenv artifact so
+#          all downstream jobs (docker-build, jfrog-publish, release-bundle)
+#          consume a consistent BUILD_VERSION rather than the CI_PIPELINE_ID
+#          fallback.
+#
+# Usage – include and add 'version' stage before 'build':
+#   stages:
+#     - version
+#     - build
+#     - ...
+#
+#   include:
+#     - project: 'gcp-official/devsecops-platform/cicd-templates'
+#       file: 'jobs/utilities/semantic-version.yml'
+#
+# Downstream jobs pick up the version via needs + artifacts:
+#   docker-build:
+#     needs:
+#       - job: semantic-version
+#         artifacts: true
+#
+# ── Version resolution modes ─────────────────────────────────────────────────
+#
+# SEMVER_MODE: git-tag (default)
+#   Runs 'git describe --tags --match "$SEMVER_TAG_PATTERN"'.
+#   On an exact tag (e.g. v1.2.3)  → BUILD_VERSION=1.2.3
+#   On a branch N commits past tag → BUILD_VERSION=1.2.3-N-g<sha>
+#   No tags found                  → BUILD_VERSION=$SEMVER_FALLBACK-$CI_PIPELINE_ID
+#
+# SEMVER_MODE: file
+#   Reads a plain version string from SEMVER_VERSION_FILE.
+#   Supported files: VERSION, .version, package.json (version field), pom.xml (version tag).
+#   On branches, appends -$CI_COMMIT_SHORT_SHA to mark non-release builds.
+#   On tags, uses the file value as-is.
+#
+# ── Exported dotenv variables ─────────────────────────────────────────────────
+#   BUILD_VERSION     - Full version string consumed by all downstream jobs
+#   VERSION_MAJOR     - Major component (or 0 if not parseable)
+#   VERSION_MINOR     - Minor component (or 0 if not parseable)
+#   VERSION_PATCH     - Patch component (or 0 if not parseable)
+#   VERSION_PRERELEASE- Pre-release suffix (empty on exact release tags)
+#   VERSION_COMMIT_SHA- $CI_COMMIT_SHORT_SHA
+#
+# Required CI/CD variables: none (git history must be available – use fetch depth 0)
+#
+# Optional CI/CD variables (Settings → CI/CD → Variables):
+#   SEMVER_MODE          - Resolution mode: git-tag | file     (default: git-tag)
+#   SEMVER_TAG_PATTERN   - Glob passed to git describe --match  (default: v*)
+#   SEMVER_PREFIX        - Tag prefix to strip from version     (default: v)
+#   SEMVER_FALLBACK      - Version when no tag exists           (default: 0.1.0)
+#   SEMVER_VERSION_FILE  - Path to version file (file mode)     (default: VERSION)
+#   SEMVER_DOTENV_FILE   - Output dotenv artifact file name     (default: semver.env)
+#
+# Notes:
+# - The repository must be cloned with full history (GIT_DEPTH: 0) for
+#   git describe to traverse all tags. Set this on the job or globally.
+# - In file mode, pom.xml parsing uses grep + sed (no Maven required).
+# - package.json parsing uses jq if available, else grep + sed.
+# ============================================================================
+
+variables:
+  SEMVER_MODE:         "git-tag"
+  SEMVER_TAG_PATTERN:  "v*"
+  SEMVER_PREFIX:       "v"
+  SEMVER_FALLBACK:     "0.1.0"
+  SEMVER_VERSION_FILE: "VERSION"
+  SEMVER_DOTENV_FILE:  "semver.env"
+
+.semantic-version-base:
+  stage: version
+  image: alpine:latest
+  interruptible: true
+  variables:
+    # Full history required for git describe to find tags.
+    GIT_DEPTH: "0"
+  before_script:
+    - apk add --no-cache git jq --quiet
+  script:
+    - |
+      set -euo pipefail
+
+      # strip_prefix removes the configured tag prefix (e.g. "v") so consumers receive a bare semver string.
+      strip_prefix() {
+        local v="$1"
+        echo "${v#${SEMVER_PREFIX}}"
+      }
+
+      parse_components() {
+        local v="$1"
+        # Extract MAJOR.MINOR.PATCH from the leading numeric portion.
+        VERSION_MAJOR=$(echo "$v" | grep -oE '^[0-9]+' || echo "0")
+        local rest="${v#${VERSION_MAJOR}}"
+        VERSION_MINOR=$(echo "${rest#.}" | grep -oE '^[0-9]+' || echo "0")
+        local rest2="${rest#.${VERSION_MINOR}}"
+        VERSION_PATCH=$(echo "${rest2#.}" | grep -oE '^[0-9]+' || echo "0")
+        VERSION_PRERELEASE=$(echo "$v" | grep -oE '\-.*$' | sed 's/^-//' || true)
+      }
+
+      resolve_git_tag() {
+        if git describe --tags --exact-match HEAD --match "${SEMVER_TAG_PATTERN}" 2>/dev/null; then
+          : # exact tag – captured by subshell above
+        fi
+        local raw
+        raw=$(git describe --tags --match "${SEMVER_TAG_PATTERN}" --abbrev=7 2>/dev/null \
+              || echo "${SEMVER_PREFIX}${SEMVER_FALLBACK}-${CI_PIPELINE_ID}")
+        strip_prefix "$raw"
+      }
+
+      # resolve_file supports VERSION, .version, pom.xml (<version> tag), and package.json (version field).
+      resolve_file() {
+        local file="${SEMVER_VERSION_FILE}"
+        local raw=""
+        if [ ! -f "$file" ]; then
+          echo "[SEMVER] Version file '$file' not found; using fallback." >&2
+          raw="${SEMVER_FALLBACK}"
+        elif echo "$file" | grep -q 'pom\.xml'; then
+          raw=$(grep -m1 '<version>' "$file" | sed 's|.*<version>\(.*\)</version>.*|\1|' | tr -d '[:space:]')
+        elif echo "$file" | grep -q 'package\.json'; then
+          raw=$(jq -r '.version' "$file" 2>/dev/null || grep -m1 '"version"' "$file" | sed 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/')
+        else
+          raw=$(cat "$file" | tr -d '[:space:]')
+        fi
+        raw=$(strip_prefix "$raw")
+        # Append short SHA on non-tag pipelines to distinguish branch builds.
+        if [ -z "${CI_COMMIT_TAG:-}" ]; then
+          echo "${raw}-${CI_COMMIT_SHORT_SHA}"
+        else
+          echo "$raw"
+        fi
+      }
+
+      # ── Resolve BUILD_VERSION ──────────────────────────────────────────────
+      case "$SEMVER_MODE" in
+        git-tag) BUILD_VERSION=$(resolve_git_tag) ;;
+        file)    BUILD_VERSION=$(resolve_file)    ;;
+        *)
+          echo "[SEMVER] Unknown SEMVER_MODE '${SEMVER_MODE}'. Valid: git-tag, file." >&2
+          exit 1
+          ;;
+      esac
+
+      parse_components "$BUILD_VERSION"
+      VERSION_COMMIT_SHA="$CI_COMMIT_SHORT_SHA"
+
+      echo "[SEMVER] BUILD_VERSION=${BUILD_VERSION}"
+      echo "[SEMVER] MAJOR=${VERSION_MAJOR} MINOR=${VERSION_MINOR} PATCH=${VERSION_PATCH} PRE=${VERSION_PRERELEASE}"
+
+      # ── Write dotenv artifact ──────────────────────────────────────────────
+      {
+        echo "BUILD_VERSION=${BUILD_VERSION}"
+        echo "VERSION_MAJOR=${VERSION_MAJOR}"
+        echo "VERSION_MINOR=${VERSION_MINOR}"
+        echo "VERSION_PATCH=${VERSION_PATCH}"
+        echo "VERSION_PRERELEASE=${VERSION_PRERELEASE}"
+        echo "VERSION_COMMIT_SHA=${VERSION_COMMIT_SHA}"
+      } > "${SEMVER_DOTENV_FILE}"
+
+      echo "[SEMVER] Written to ${SEMVER_DOTENV_FILE}:"
+      cat "${SEMVER_DOTENV_FILE}"
+  artifacts:
+    # dotenv report makes variables available to downstream jobs automatically.
+    reports:
+      dotenv: $SEMVER_DOTENV_FILE
+    paths:
+      - $SEMVER_DOTENV_FILE
+    expire_in: 1 day
+
+# -- Concrete job -----------------------------------------------------------
+
+semantic-version:
+  extends: .semantic-version-base
+  rules:
+    # Run on all branch and tag pipelines; skip detached MR pipelines.
+    - if: $CI_COMMIT_BRANCH
+      when: always
+    - if: $CI_COMMIT_TAG
+      when: always
+    - when: never

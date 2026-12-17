@@ -1,0 +1,129 @@
+# ============================================================================
+# PACKER SETUP
+# ============================================================================
+# devops-tools image, tags k8s + linux.
+# Pull Packer plugins from JFrog (no packer init against GitHub).
+# ============================================================================
+
+.packer-job-base:
+  image:
+    name: $PACKER_IMAGE
+    entrypoint: [""]
+  tags:
+    - k8s
+    - linux
+  interruptible: true
+  retry:
+    max: 1
+    when:
+      - runner_system_failure
+      - stuck_or_timeout_failure
+
+.packer-os-setup:
+  before_script:
+    - |
+      set -euo pipefail
+      packer_relpath() {
+        python3 -c "import os,sys; print(os.path.relpath(os.path.normpath(sys.argv[1]), os.path.normpath(sys.argv[2])))" "$1" "$2"
+      }
+      ROOT="${PACKER_ROOT}"
+      TEMPLATE_DIR="${PACKER_TEMPLATE_DIR:-${ROOT}/templates}"
+      test -d "$TEMPLATE_DIR" || { echo "[ERROR] PACKER_TEMPLATE_DIR='$TEMPLATE_DIR' not found."; exit 1; }
+      export PACKER_TARGET="$(packer_relpath "$TEMPLATE_DIR" "$ROOT")"
+      if [ -n "${PACKER_VAR_FILE:-}" ]; then
+        if [ -f "$PACKER_VAR_FILE" ]; then
+          export PACKER_VAR_FILE_ABS="$PACKER_VAR_FILE"
+        elif [ -f "${CI_PROJECT_DIR}/${PACKER_VAR_FILE}" ]; then
+          export PACKER_VAR_FILE_ABS="${CI_PROJECT_DIR}/${PACKER_VAR_FILE}"
+        fi
+      fi
+      if [ "${PACKER_USE_IMAGE_SETTINGS:-true}" = "true" ]; then
+        case "${OS_TYPE:-linux}" in
+          windows)
+            VER="${OS_VERSION:-2022}"
+            export SETTINGS_BASENAME="${PACKER_SETTINGS_WINDOWS:-settings_windows.yaml}"
+            export PACKER_ONLY="${PACKER_ONLY_WINDOWS:-image-build.googlecompute.windows}"
+            export IMAGE_NAME_PREFIX="${PACKER_IMAGE_PREFIX_WINDOWS:-dev-windows-${VER}-hardened}"
+            ;;
+          linux)
+            VER="${OS_VERSION:-8}"
+            export SETTINGS_BASENAME="${PACKER_SETTINGS_LINUX:-settings_linux.yaml}"
+            export PACKER_ONLY="${PACKER_ONLY_LINUX:-image-build.googlecompute.linux}"
+            export IMAGE_NAME_PREFIX="${PACKER_IMAGE_PREFIX_LINUX:-dev-rhel-${VER}-hardened}"
+            ;;
+          *)
+            echo "[ERROR] OS_TYPE must be linux or windows (got '${OS_TYPE:-}')." >&2
+            exit 1
+            ;;
+        esac
+        export OS_VERSION="$VER"
+        if [ -n "${PACKER_SETTINGS_DIR:-}" ]; then
+          SETTINGS_DIR="${PACKER_SETTINGS_DIR}"
+        else
+          SETTINGS_DIR="${ROOT}/environments/${ENVIRONMENT:-sandbox}"
+        fi
+        export SETTINGS_FILE="${SETTINGS_DIR}/${SETTINGS_BASENAME}"
+        export IMAGE_NAME="${IMAGE_NAME_PREFIX}-${CI_COMMIT_SHORT_SHA}"
+        if [ -z "${PACKER_MANIFEST_FILE:-}" ] || [ "${PACKER_MANIFEST_FILE}" = "packer-manifest.json" ]; then
+          export PACKER_MANIFEST_FILE="manifest-${IMAGE_NAME_PREFIX}.json"
+        fi
+        if [ -z "${PACKER_BUILD_ARGS:-}" ]; then
+          if [ ! -f "$SETTINGS_FILE" ]; then
+            echo "[ERROR] Settings file not found: ${SETTINGS_FILE}" >&2
+            echo "[ERROR] OS_TYPE=${OS_TYPE} ENVIRONMENT=${ENVIRONMENT:-sandbox} OS_VERSION=${VER}" >&2
+            exit 1
+          fi
+          SETTINGS_REL="$(packer_relpath "$SETTINGS_FILE" "$TEMPLATE_DIR")"
+          export PACKER_BUILD_ARGS="-var settings_file=${SETTINGS_REL} -var image_name=${IMAGE_NAME} -only=${PACKER_ONLY}"
+          echo "[INFO] settings_file=${SETTINGS_REL}"
+        fi
+        echo "[INFO] OS_TYPE=${OS_TYPE} ENVIRONMENT=${ENVIRONMENT:-sandbox} OS_VERSION=${VER} SETTINGS_FILE=${SETTINGS_FILE} PACKER_TARGET=${PACKER_TARGET} PACKER_ONLY=${PACKER_ONLY} IMAGE_NAME_PREFIX=${IMAGE_NAME_PREFIX} PACKER_MANIFEST_FILE=${PACKER_MANIFEST_FILE} IMAGE_NAME=${IMAGE_NAME}"
+      else
+        echo "[INFO] PACKER_USE_IMAGE_SETTINGS=false. Running the consumer Packer template with no image defaults."
+        echo "[INFO] PACKER_TARGET=${PACKER_TARGET} PACKER_BUILD_ARGS=${PACKER_BUILD_ARGS:-<none>}"
+      fi
+
+.packer-plugins:
+  before_script:
+    - set -euo pipefail
+    - packer version
+    - test -d "$PACKER_TEMPLATE_DIR" || { echo "[ERROR] PACKER_TEMPLATE_DIR='$PACKER_TEMPLATE_DIR' not found."; exit 1; }
+    - !reference [.packer-os-setup, before_script]
+    - |
+      ORIGIN="${JFROG_URL%/}"
+      ORIGIN="${ORIGIN%%/artifactory*}"
+      REPO="${PACKER_PLUGIN_REPO:-c-packer-plugin-local}"
+      ZIP="${PACKER_PLUGIN_ZIP:-packer_plugins.zip}"
+      DEST="${PACKER_PLUGIN_PATH:-$CI_PROJECT_DIR/.packer/plugins}"
+      WORK="${CI_PROJECT_DIR}/.packer/downloads"
+      rm -rf "$WORK"
+      mkdir -p "$WORK" "$(dirname "$DEST")"
+      fetched=""
+      if command -v jf >/dev/null 2>&1 && [ -n "${JFROG_TOKEN:-}" ]; then
+        echo "[INFO] jf rt download ${REPO}/${ZIP}"
+        if jf rt download "${REPO}/${ZIP}" "$WORK/" --url "${ORIGIN}/artifactory" --access-token "$JFROG_TOKEN" --flat=true; then
+          fetched="yes"
+        fi
+      fi
+      if [ -z "$fetched" ]; then
+        echo "[INFO] GET ${ORIGIN}/artifactory/${REPO}/${ZIP}"
+        if curl -fsSL -o "${WORK}/${ZIP}" "${ORIGIN}/artifactory/${REPO}/${ZIP}"; then
+          fetched="yes"
+        fi
+      fi
+      if [ -z "$fetched" ]; then
+        echo "[ERROR] Packer plugins not in ${REPO}: ${ZIP}" >&2
+        exit 1
+      fi
+      unzip -o "${WORK}/${ZIP}" -d "$WORK"
+      if [ -d "${WORK}/plugins" ]; then
+        rm -rf "$DEST"
+        cp -a "${WORK}/plugins" "$DEST"
+      else
+        mkdir -p "$DEST"
+        find "$WORK" -type f -name 'packer-plugin*' -exec cp -a {} "$DEST/" \;
+      fi
+      find "$DEST" -type f -name 'packer-plugin*' -exec chmod a+x {} +
+      export PACKER_PLUGIN_PATH="$DEST"
+      echo "[INFO] PACKER_PLUGIN_PATH=${PACKER_PLUGIN_PATH}"
+      find "$PACKER_PLUGIN_PATH" -type f -name 'packer-plugin*' | sort

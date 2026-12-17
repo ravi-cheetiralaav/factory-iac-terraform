@@ -1,0 +1,42 @@
+# ============================================================================
+# PACKAGE TEMPLATE - NPM
+# ============================================================================
+# Purpose: Package build output into a versioned tarball for downstream
+#          upload via jfrog-publish-artifact. Does not push to npm registry.
+#
+# Defaults can be overridden from root .gitlab-ci.yml or GitLab CI/CD variables:
+#   NPM_BUILD_IMAGE - Docker image used for packaging (requires tar)
+#   APP_NAME        - Tarball name prefix; defaults to CI_PROJECT_NAME
+# ============================================================================
+
+.package-npm-base:
+  stage: publish
+  image: $NPM_BUILD_IMAGE
+  interruptible: true
+  script:
+    - |
+      if [ ! -f "package.json" ]; then
+        echo "[ERROR] package.json not found" >&2
+        exit 1
+      fi
+    - |
+      _APP_NAME="${APP_NAME:-${CI_PROJECT_NAME}}"
+      _BUILD_NUMBER="${BUILD_VERSION:-${CI_PIPELINE_ID}}"
+      _TARBALL="${_APP_NAME}-${_BUILD_NUMBER}.tar.gz"
+      mkdir -p package
+      cp -R dist/ package/
+      cp package.json package/
+      tar -czf "${_TARBALL}" package/
+      echo "[INFO] Created ${_TARBALL}"
+  artifacts:
+    when: on_success
+    paths:
+      - "*.tar.gz"
+    expire_in: 1 week
+
+package:npm:
+  extends: .package-npm-base
+  rules:
+    - if: $CI_COMMIT_REF_PROTECTED == "true"
+      when: on_success
+    - when: never

@@ -1,0 +1,35 @@
+# ============================================================================
+# ARTIFACT INTAKE WORKFLOW
+# ============================================================================
+# Platform pipeline: GDC object storage -> validate -> quarantine -> Xray -> trusted.
+# Implemented types: nuget, maven, terraform, ansible, packer, docker, helm,
+#   oci, rpm, debian, alpine, exe, generic-others.
+#
+# Run from a consumer project
+#
+#   include:
+#     - project: 'group-demo/cicd-templates'
+#       ref: 'main'
+#       file: 'workflows/platform/artifact-intake.yml'
+#
+# Set CICD_TEMPLATES_REF to a feature branch while developing templates.
+# ============================================================================
+
+stages:
+  - prepare
+  - ingest
+  - scan
+  - promote
+  - report
+
+include:
+  - local: jobs/intake/variables.yml
+  - local: jobs/jfrog/jfrog-setup-offline.yml
+  - local: jobs/intake/crane-setup.yml
+  - local: jobs/intake/flux-setup.yml
+  - local: jobs/intake/common.yml
+  - local: jobs/intake/prepare.yml
+  - local: jobs/intake/ingest.yml
+  - local: jobs/intake/scan.yml
+  - local: jobs/intake/promote.yml
+  - local: jobs/intake/report.yml

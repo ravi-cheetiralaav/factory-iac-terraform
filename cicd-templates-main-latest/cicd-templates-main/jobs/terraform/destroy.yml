@@ -1,0 +1,53 @@
+# ============================================================================
+# TERRAFORM DESTROY TEMPLATE
+# ============================================================================
+# Purpose: Tear down Terraform-managed infrastructure with explicit opt-in.
+#
+# Defaults can be overridden from root .gitlab-ci.yml or GitLab CI/CD variables:
+#   TERRAFORM_IMAGE             - Docker image used for Terraform jobs (defined centrally in jobs/utilities/images.yml)
+#   TF_ROOT                     - Terraform working directory
+#   TERRAFORM_INIT_OPTS         - Additional terraform init options
+#   TERRAFORM_DESTROY_OPTS      - Additional terraform destroy options
+#   TERRAFORM_INIT_BACKEND      - Initialize backend (true/false)
+#   TERRAFORM_BACKEND_CONFIG_FILE - Optional backend config file path override
+#   TERRAFORM_ALLOW_DESTROY     - Must be "true" to allow this job to run
+#   TERRAFORM_CACHE_KEY         - Cache key for .terraform state/plugins
+#
+# Notes:
+# - Job is hidden unless TERRAFORM_ALLOW_DESTROY is explicitly set to true.
+# ============================================================================
+
+.terraform-destroy-base:
+  extends: .terraform-job-base
+  stage: cleanup
+  interruptible: false
+  cache:
+    key: "$TERRAFORM_CACHE_KEY"
+    policy: pull-push
+    when: on_success
+    paths:
+      - $TF_ROOT/.terraform/
+  before_script:
+    - !reference [.terraform-providers, before_script]
+
+destroy:terraform:
+  extends: .terraform-destroy-base
+  script:
+    - |
+      if [ "$TERRAFORM_INIT_BACKEND" = "true" ]; then
+        BACKEND_CONFIG_FILE="${TERRAFORM_BACKEND_CONFIG_FILE:-}"
+        if [ -n "$BACKEND_CONFIG_FILE" ]; then
+          BACKEND_CONFIG_FILE="${BACKEND_CONFIG_FILE//\$\{ENVIRONMENT\}/${ENVIRONMENT:-}}"
+          BACKEND_CONFIG_FILE="${BACKEND_CONFIG_FILE//\$ENVIRONMENT/${ENVIRONMENT:-}}"
+          terraform -chdir="$TF_ROOT" init -backend-config="$BACKEND_CONFIG_FILE" $TERRAFORM_INIT_OPTS
+        else
+          terraform -chdir="$TF_ROOT" init $TERRAFORM_INIT_OPTS
+        fi
+      else
+        terraform -chdir="$TF_ROOT" init -backend=false $TERRAFORM_INIT_OPTS
+      fi
+    - terraform -chdir="$TF_ROOT" destroy $TERRAFORM_DESTROY_OPTS
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $TERRAFORM_ALLOW_DESTROY == "true"
+      when: manual
+    - when: never

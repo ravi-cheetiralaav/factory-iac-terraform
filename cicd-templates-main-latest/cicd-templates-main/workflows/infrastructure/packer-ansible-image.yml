@@ -1,0 +1,145 @@
+# ============================================================================
+# PACKER + ANSIBLE GOLDEN IMAGE WORKFLOW
+# ============================================================================
+# Packer builds a GCE image; Ansible hardens it inside packer build (provisioner).
+# Lint/syntax only — no live ansible deploy/rollback.
+#
+# Default repo layout (override only if yours differs):
+#
+#   packer/
+#     templates/                  PACKER_TEMPLATE_DIR
+#     environments/<ENVIRONMENT>/
+#       settings_<OS_TYPE>.yaml   resolved by .packer-os-setup
+#     ansible/{linux,windows}/    PACKER_ANSIBLE_DIR + playbooks
+#
+# Consumer inputs (settings path, image prefix, and manifest name are derived):
+#
+#   variables:
+#     OS_TYPE: "linux"            # linux or windows
+#     ENVIRONMENT: "sandbox"      # folder under packer/environments/
+#     OS_VERSION: "8"             # linux -> dev-rhel-<version>-hardened; windows defaults to 2022
+#     JFROG_URL: "http://10.0.0.31"
+#     JFROG_REPO: "generic-trusted-local"   # manifest JSON only, not the GCE image
+#
+# Optional overrides: PACKER_SETTINGS_DIR, PACKER_SETTINGS_LINUX, PACKER_SETTINGS_WINDOWS,
+# PACKER_IMAGE_PREFIX_LINUX, PACKER_IMAGE_PREFIX_WINDOWS, PACKER_BUILD_ARGS, PACKER_MANIFEST_FILE.
+#
+#   include:
+#     - project: 'gcp-official/devsecops-platform/cicd-templates'
+#       file: 'workflows/infrastructure/packer-ansible-image.yml'
+#
+# Image: devops-tools:2.0.0 (packer + ansible + jf), tags k8s + linux.
+# Plugins: JFrog c-packer-plugin-local (no packer init against GitHub).
+# ============================================================================
+
+stages:
+  - prepare
+  - quality
+  - validate
+  - security
+  - build
+  - publish
+
+include:
+  - local: jobs/utilities/images.yml
+  - local: jobs/packer/variables.yml
+  - local: jobs/ansible/variables.yml
+  - local: jobs/jfrog/jfrog-setup.yml
+  - local: jobs/jfrog/jfrog-setup-offline.yml
+  - local: jobs/packer/setup.yml
+  - local: jobs/packer/init.yml
+  - local: jobs/packer/fmt.yml
+  - local: jobs/packer/validate.yml
+  - local: jobs/ansible/setup.yml
+  - local: jobs/ansible/lint.yml
+  - local: jobs/ansible/syntax.yml
+  - local: jobs/security/checkov.yml
+  - local: jobs/packer/build.yml
+  - local: jobs/jfrog/publish-artifact.yml
+
+variables:
+  ANSIBLE_PLAYBOOK: "$PACKER_ANSIBLE_DIR/$OS_TYPE/playbook.yml"
+  ANSIBLE_LINT_PATH: "$PACKER_ANSIBLE_DIR"
+  ANSIBLE_INVENTORY: "localhost,"
+  ANSIBLE_LINT_OPTS: "--skip-list internal-error,fqcn[action],key-order,yaml[line-length]"
+
+fmt:packer:
+  needs: []
+
+lint:ansible:
+  needs: []
+  allow_failure: true
+
+init:packer:
+  needs: []
+
+validate:packer:
+  needs:
+    - job: fmt:packer
+    - job: init:packer
+
+syntax:ansible:
+  needs:
+    - job: lint:ansible
+      optional: true
+
+security:checkov:
+  tags:
+    - k8s
+    - linux
+  variables:
+    CHECKOV_TARGET_DIR: "$PACKER_ROOT"
+    CHECKOV_FRAMEWORK: "$PACKER_CHECKOV_FRAMEWORK"
+    CHECKOV_SOFT_FAIL: "$PACKER_CHECKOV_SOFT_FAIL"
+  needs:
+    - job: validate:packer
+  rules:
+    - if: $CI_COMMIT_BRANCH
+      exists:
+        - "**/*.pkr.hcl"
+
+build:packer:
+  needs:
+    - job: validate:packer
+    - job: syntax:ansible
+    - job: security:checkov
+      optional: true
+
+# Included template job uploads whatever JFROG_ARTIFACT_GLOB points at.
+# This workflow publishes only the Packer manifest JSON.
+jfrog-publish-artifact:
+  rules:
+    - when: never
+
+publish:packer-manifest:
+  extends: .jfrog-publish-artifact-base
+  image:
+    name: $PACKER_IMAGE
+    entrypoint: [""]
+  tags:
+    - k8s
+    - linux
+  needs:
+    - job: build:packer
+      artifacts: true
+  variables:
+    JFROG_TARGET_PATH: "$JFROG_REPO/$CI_PROJECT_NAME/$CI_PIPELINE_ID/"
+  script:
+    - !reference [jfrog-publish-artifact, script]
+  before_script:
+    - !reference [.packer-os-setup, before_script]
+    - |
+      if [ -z "${JFROG_REPO:-}" ]; then
+        echo "[ERROR] Set JFROG_REPO to the generic Artifactory repo for the Packer manifest." >&2
+        exit 1
+      fi
+      export JFROG_ARTIFACT_GLOB="${PACKER_ROOT}/${PACKER_MANIFEST_FILE}"
+      if [ ! -f "${JFROG_ARTIFACT_GLOB}" ]; then
+        echo "[ERROR] Missing ${JFROG_ARTIFACT_GLOB}. build:packer did not produce a manifest." >&2
+        exit 1
+      fi
+      if ! command -v jf >/dev/null 2>&1; then
+        echo "[ERROR] jf CLI is required on the runner image." >&2
+        exit 1
+      fi
+    - !reference [.jfrog-cli-setup-offline, before_script]

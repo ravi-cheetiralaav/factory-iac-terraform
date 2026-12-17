@@ -1,0 +1,143 @@
+# ============================================================================
+# JFROG XRAY CONTAINER SCANNING TEMPLATE
+# ============================================================================
+# Purpose: Scan a locally built container image with JFrog Xray before push.
+#          Uses host Docker + offline jf (no DinD, no install-cli.jfrog.io).
+#          On-demand: jf docker scan (image stays local; no quarantine upload).
+#
+# Required: JFROG_URL, JFROG_USER, JFROG_TOKEN
+# Optional: XRAY_SCAN_* (see variables below), INTAKE_JF_CLI_URI for offline jf
+#
+# Policy context (set exactly one; default is the docker quarantine watch):
+#   XRAY_SCAN_WATCHES    - watch name(s), e.g. watch-docker-quarantine
+#                          (applies policies like gdc-security-critical)
+#   XRAY_SCAN_REPO_PATH  - Artifactory path whose watches to simulate
+#   XRAY_SCAN_PROJECT    - JFrog project key
+# ============================================================================
+
+variables:
+  XRAY_SCAN_IMAGE: "artifactory.local.environment-gdc.com.au/btp-docker-local/devops-tools:5.0.0"
+  XRAY_SCAN_PROJECT: ""
+  XRAY_SCAN_REPO_PATH: ""
+  # Default watch (not a policy name). Policies on this watch:
+  # gdc-security-critical + gdc-malicious-packages.
+  XRAY_SCAN_WATCHES: "watch-docker-quarantine"
+  XRAY_SCAN_LICENSES: "true"
+  XRAY_SCAN_VALIDATE_SECRETS: "false"
+  XRAY_SCAN_SHOW_ALL_VULNS: "false"
+  XRAY_SCAN_GENERATE_SBOM: "true"
+  XRAY_SCAN_INSECURE_TLS: "false"
+  XRAY_SCAN_BUILD_ARTIFACT: "image.tar.gz"
+  XRAY_SCAN_OUTPUT_DIR: "xray-reports"
+  XRAY_SCAN_JSON_FILE: "xray-reports/xray-container-scan.json"
+  XRAY_SCAN_SBOM_FILE: "xray-reports/xray-container-scan.cyclonedx.json"
+  JFROG_ENFORCE_CONNECTIVITY: "false"
+
+.jfrog-xray-container-scan-base:
+  extends:
+    - .docker-host-runner
+    - .jfrog-cli-setup-offline
+  stage: container-security
+  needs:
+    - job: docker-build
+      artifacts: true
+  rules:
+    - if: '$CI_COMMIT_BRANCH && $JFROG_URL && $JFROG_USER && $JFROG_TOKEN'
+      when: on_success
+    - when: never
+  artifacts:
+    when: always
+    expire_in: 30 days
+    paths:
+      - $XRAY_SCAN_JSON_FILE
+      - $XRAY_SCAN_SBOM_FILE
+
+jfrog-xray-container-scan:
+  extends: .jfrog-xray-container-scan-base
+  script:
+    - |
+      set -euo pipefail
+      export PATH="${HOME}/.jfrog/bin:${PATH}"
+      mkdir -p "$XRAY_SCAN_OUTPUT_DIR"
+
+      echo ">>> Loading local image artifact: $XRAY_SCAN_BUILD_ARTIFACT"
+      docker load < "$XRAY_SCAN_BUILD_ARTIFACT"
+
+      IMAGE_NAME="${DOCKER_IMAGE_NAME:-$CI_PROJECT_NAME}"
+      RESOLVED_IMAGE_TAG="${IMAGE_TAG:-${IMAGE_NAME}:${BUILD_VERSION}}"
+      if [ -n "${DOCKER_IMAGE_NAME:-}" ]; then
+        RESOLVED_IMAGE_TAG="${IMAGE_NAME}:${BUILD_VERSION}"
+      fi
+      if [ -n "${XRAY_SCAN_IMAGE:-}" ]; then
+        RESOLVED_IMAGE_TAG="$XRAY_SCAN_IMAGE"
+        echo ">>> Using explicit XRAY_SCAN_IMAGE: $RESOLVED_IMAGE_TAG"
+      fi
+
+      if [ -z "$RESOLVED_IMAGE_TAG" ]; then
+        echo "Image tag is empty. Set XRAY_SCAN_IMAGE or ensure IMAGE_TAG is set."
+        exit 1
+      fi
+
+      POLICY_ARG_COUNT=0
+      POLICY_ARGS=""
+
+      if [ -n "${XRAY_SCAN_PROJECT:-}" ]; then
+        POLICY_ARGS="$POLICY_ARGS --project $XRAY_SCAN_PROJECT"
+        POLICY_ARG_COUNT=$((POLICY_ARG_COUNT + 1))
+      fi
+      if [ -n "${XRAY_SCAN_REPO_PATH:-}" ]; then
+        POLICY_ARGS="$POLICY_ARGS --repo-path $XRAY_SCAN_REPO_PATH"
+        POLICY_ARG_COUNT=$((POLICY_ARG_COUNT + 1))
+      fi
+      if [ -n "${XRAY_SCAN_WATCHES:-}" ]; then
+        POLICY_ARGS="$POLICY_ARGS --watches $XRAY_SCAN_WATCHES"
+        POLICY_ARG_COUNT=$((POLICY_ARG_COUNT + 1))
+      fi
+      if [ "$POLICY_ARG_COUNT" -gt 1 ]; then
+        echo "Set only one of XRAY_SCAN_PROJECT, XRAY_SCAN_REPO_PATH, or XRAY_SCAN_WATCHES."
+        exit 1
+      fi
+
+      EXTRA_ARGS=""
+      if [ "${XRAY_SCAN_LICENSES:-true}" = "true" ]; then
+        EXTRA_ARGS="$EXTRA_ARGS --licenses"
+      fi
+      if [ "${XRAY_SCAN_VALIDATE_SECRETS:-false}" = "true" ]; then
+        EXTRA_ARGS="$EXTRA_ARGS --validate-secrets"
+      fi
+      if [ "${XRAY_SCAN_SHOW_ALL_VULNS:-false}" = "true" ]; then
+        EXTRA_ARGS="$EXTRA_ARGS --vuln"
+      fi
+      if [ "${XRAY_SCAN_INSECURE_TLS:-false}" = "true" ]; then
+        EXTRA_ARGS="$EXTRA_ARGS --insecure-tls"
+      fi
+
+      echo ">>> Scanning local image tag: $RESOLVED_IMAGE_TAG"
+      set +e
+      # shellcheck disable=SC2086
+      jf docker scan "$RESOLVED_IMAGE_TAG" $POLICY_ARGS $EXTRA_ARGS --format=json > "$XRAY_SCAN_JSON_FILE"
+      SCAN_EXIT=$?
+
+      SBOM_EXIT=0
+      if [ "${XRAY_SCAN_GENERATE_SBOM:-true}" = "true" ]; then
+        # CycloneDX cannot include watch violations. Export the SBOM without policy context.
+        echo ">>> Exporting CycloneDX SBOM"
+        # shellcheck disable=SC2086
+        jf docker scan "$RESOLVED_IMAGE_TAG" $EXTRA_ARGS --format=json > "$XRAY_SCAN_SBOM_FILE"
+        SBOM_EXIT=$?
+      fi
+      set -e
+
+      echo ">>> Xray JSON report: $XRAY_SCAN_JSON_FILE"
+      if [ "${XRAY_SCAN_GENERATE_SBOM:-true}" = "true" ]; then
+        echo ">>> Xray CycloneDX SBOM: $XRAY_SCAN_SBOM_FILE"
+      fi
+
+      if [ "$SCAN_EXIT" -ne 0 ]; then
+        echo "JFrog Xray scan reported policy violations or failed. Review $XRAY_SCAN_JSON_FILE."
+        exit "$SCAN_EXIT"
+      fi
+      if [ "$SBOM_EXIT" -ne 0 ]; then
+        echo "JFrog Xray SBOM export failed."
+        exit "$SBOM_EXIT"
+      fi

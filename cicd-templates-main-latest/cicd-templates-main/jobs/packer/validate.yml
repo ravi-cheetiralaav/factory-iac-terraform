@@ -1,0 +1,36 @@
+# ============================================================================
+# PACKER VALIDATE
+# ============================================================================
+
+.packer-validate-base:
+  extends: .packer-job-base
+  stage: validate
+  before_script:
+    - !reference [.packer-plugins, before_script]
+
+validate:packer:
+  extends: .packer-validate-base
+  script:
+    - |
+      set -euo pipefail
+      TARGET="${PACKER_TARGET:-}"
+      if [ -z "$TARGET" ]; then
+        TARGET="$(python3 -c "import os,sys; print(os.path.relpath(os.path.normpath(sys.argv[1]), os.path.normpath(sys.argv[2])))" "${PACKER_TEMPLATE_DIR}" "${PACKER_ROOT}")"
+      fi
+      cd "${PACKER_ROOT}"
+      VAR_FILE_OPTS=""
+      VF="${PACKER_VAR_FILE_ABS:-${PACKER_VAR_FILE:-}}"
+      if [ -n "$VF" ] && [ -f "$VF" ]; then
+        VAR_FILE_OPTS="-var-file=$VF"
+        echo "[INFO] Using var file: $VF"
+      elif [ -n "$VF" ] && [ -f "${CI_PROJECT_DIR}/${VF}" ]; then
+        VAR_FILE_OPTS="-var-file=${CI_PROJECT_DIR}/${VF}"
+        echo "[INFO] Using var file: ${CI_PROJECT_DIR}/${VF}"
+      fi
+      echo "[INFO] Running: packer validate ${PACKER_BUILD_ARGS:-} $VAR_FILE_OPTS $PACKER_VALIDATE_OPTS ${TARGET}"
+      packer validate ${PACKER_BUILD_ARGS:-} $VAR_FILE_OPTS $PACKER_VALIDATE_OPTS "${TARGET}"
+      echo "[INFO] Packer template validation passed."
+  rules:
+    - if: $CI_COMMIT_BRANCH
+      exists:
+        - "**/*.pkr.hcl"

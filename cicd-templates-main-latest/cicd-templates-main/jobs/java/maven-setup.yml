@@ -1,0 +1,71 @@
+# ============================================================================
+# MAVEN SHARED SETUP TEMPLATE
+# ============================================================================
+# Purpose: Reusable Maven before_script for Java jobs.
+#
+# This hidden template is intended to be included before Maven job templates
+# and extended by build/test/package base jobs.
+# ============================================================================
+
+.maven-setup:
+  before_script:
+    - set -euo pipefail
+    - command -v mvn >/dev/null
+    - |
+      _ENFORCE_JFROG_ONLY="${MAVEN_ENFORCE_JFROG_ONLY:-false}"
+      _JFROG_USER="${JFROG_USER:-}"
+      _JFROG_TOKEN="${JFROG_TOKEN:-}"
+      _SETTINGS="$CI_PROJECT_DIR/.m2/settings.xml"
+      mkdir -p "$CI_PROJECT_DIR/.m2"
+
+      if [ "${_ENFORCE_JFROG_ONLY}" = "true" ] && [ -z "${MAVEN_MIRROR_URL:-}" ]; then
+        echo "[ERROR] MAVEN_ENFORCE_JFROG_ONLY=true requires MAVEN_MIRROR_URL to be set" >&2
+        exit 1
+      fi
+
+      if [ -n "${MAVEN_MIRROR_URL:-}" ]; then
+        [ -z "${_JFROG_USER}" ]  && {
+          echo "[ERROR] JFROG_USER is required when MAVEN_MIRROR_URL is set" >&2
+          echo "[HINT] Check variable name, environment scope, and protected-variable branch/tag access." >&2
+          exit 1
+        }
+        [ -z "${_JFROG_TOKEN}" ] && {
+          echo "[ERROR] JFROG_TOKEN is required when MAVEN_MIRROR_URL is set" >&2
+          echo "[HINT] Check variable name, environment scope, and protected-variable branch/tag access." >&2
+          exit 1
+        }
+        # Generate settings.xml with mirrorOf=* to redirect all Maven resolution through JFrog.
+        # Three server IDs (jfrog-mirror, central, snapshots) ensure credentials apply to all resolution paths.
+        {
+          echo '<?xml version="1.0" encoding="UTF-8"?>'
+          echo '<settings xmlns="http://maven.apache.org/SETTINGS/1.2.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/SETTINGS/1.2.0 https://maven.apache.org/xsd/settings-1.2.0.xsd">'
+          echo '  <mirrors>'
+          echo '    <mirror><id>jfrog-mirror</id><name>JFrog Artifactory Mirror</name>'
+          printf '      <url>%s</url>\n' "${MAVEN_MIRROR_URL}"
+          echo '      <mirrorOf>*</mirrorOf></mirror>'
+          echo '  </mirrors>'
+          echo '  <servers>'
+          printf '    <server><id>jfrog-mirror</id><username>%s</username><password>%s</password></server>\n' "${_JFROG_USER}" "${_JFROG_TOKEN}"
+          printf '    <server><id>central</id><username>%s</username><password>%s</password></server>\n' "${_JFROG_USER}" "${_JFROG_TOKEN}"
+          printf '    <server><id>snapshots</id><username>%s</username><password>%s</password></server>\n' "${_JFROG_USER}" "${_JFROG_TOKEN}"
+          echo '  </servers>'
+          echo '</settings>'
+        } > "${_SETTINGS}"
+        echo "[INFO] Maven mirror configured -> ${MAVEN_MIRROR_URL}"
+      else
+        echo '<settings/>' > "${_SETTINGS}"
+        echo "[INFO] MAVEN_MIRROR_URL not set — using default Maven repository resolution"
+      fi
+
+      if [ "${_ENFORCE_JFROG_ONLY}" = "true" ]; then
+        # Confirm mirrorOf=* is present so no dependency can bypass the JFrog mirror.
+        grep -q '<mirrorOf>\*</mirrorOf>' "${_SETTINGS}" || {
+          echo "[ERROR] JFrog-only enforcement failed: mirrorOf=* not found in Maven settings" >&2
+          exit 1
+        }
+        grep -q "${MAVEN_MIRROR_URL}" "${_SETTINGS}" || {
+          echo "[ERROR] JFrog-only enforcement failed: configured mirror URL not present in Maven settings" >&2
+          exit 1
+        }
+        echo "[INFO] JFrog-only enforcement checks passed"
+      fi

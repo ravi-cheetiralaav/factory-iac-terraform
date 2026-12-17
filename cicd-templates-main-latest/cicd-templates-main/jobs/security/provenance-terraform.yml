@@ -1,0 +1,105 @@
+# ============================================================================
+# TERRAFORM PLAN PROVENANCE
+# ============================================================================
+# Writes an in-toto statement for the Terraform plan file.
+# The subject is the plan that jfrog-publish-artifact uploads. There is no
+# container image and no JAR.
+#
+# Required:
+#   TERRAFORM_PLAN_FILE, ENVIRONMENT, TF_ROOT, JFROG_REPO
+# ============================================================================
+
+.provenance-terraform-base:
+  stage: provenance
+  image:
+    name: $PROVENANCE_IMAGE
+    entrypoint: [""]
+  tags:
+    - k8s-runner
+    - linux
+  needs:
+    - job: plan:terraform
+      artifacts: true
+
+provenance:terraform:
+  extends: .provenance-terraform-base
+  rules:
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+      when: on_success
+    - when: never
+  script:
+    - set -euo pipefail
+    - |
+      PLAN_SUFFIX="${RELEASE_NAME:-$ENVIRONMENT}"
+      PLAN_FILE="$TF_ROOT/${TERRAFORM_PLAN_FILE}-${PLAN_SUFFIX}"
+      if [ ! -f "$PLAN_FILE" ]; then
+        echo "ERROR: plan file not found: $PLAN_FILE" >&2
+        exit 1
+      fi
+      PLAN_SHA="$(sha256sum "$PLAN_FILE" | awk '{print $1}')"
+      PLAN_NAME="${JFROG_REPO}/${CI_PROJECT_NAME}/${ENVIRONMENT}/${CI_PIPELINE_ID}/${TERRAFORM_PLAN_FILE}-${PLAN_SUFFIX}"
+      TF_VERSION="$(terraform version -json 2>/dev/null | sed -n 's/.*"terraform_version": *"\([^"]*\)".*/\1/p' || true)"
+      cat > provenance.json <<EOF
+      {
+        "_type": "https://in-toto.io/Statement/v0.1",
+        "predicateType": "https://slsa.dev/provenance/v0.2",
+        "subject": [
+          {
+            "name": "${PLAN_NAME}",
+            "digest": { "sha256": "${PLAN_SHA}" }
+          }
+        ],
+        "predicate": {
+          "builder": {
+            "id": "${CI_SERVER_URL}/${CI_PROJECT_PATH}/-/runners/${CI_RUNNER_ID}"
+          },
+          "buildType": "https://gitlab.com/gitlab-org/gitlab-runner",
+          "invocation": {
+            "configSource": {
+              "uri": "${CI_PROJECT_URL}",
+              "digest": { "sha1": "${CI_COMMIT_SHA}" },
+              "entryPoint": "${PROVENANCE_ENTRYPOINT:-.gitlab-ci.yml}"
+            },
+            "parameters": {
+              "CI_PIPELINE_ID": "${CI_PIPELINE_ID}",
+              "CI_PIPELINE_URL": "${CI_PIPELINE_URL}",
+              "CI_COMMIT_REF_NAME": "${CI_COMMIT_REF_NAME}",
+              "CI_COMMIT_SHORT_SHA": "${CI_COMMIT_SHORT_SHA}",
+              "ENVIRONMENT": "${ENVIRONMENT}",
+              "RELEASE_NAME": "${RELEASE_NAME:-}",
+              "RELEASE_NUMBER": "${RELEASE_NUMBER:-}",
+              "TF_ROOT": "${TF_ROOT}",
+              "timestamp": "$(date -u +%Y-%m-%dT%H:%M:%SZ)",
+              "triggered_by": "${GITLAB_USER_LOGIN}"
+            }
+          },
+          "buildConfig": {
+            "terraformVersion": "${TF_VERSION}",
+            "planFile": "${PLAN_NAME}"
+          },
+          "metadata": {
+            "buildStartedOn": "${CI_PIPELINE_CREATED_AT}",
+            "completeness": {
+              "parameters": true,
+              "environment": false,
+              "materials": true
+            },
+            "reproducible": false
+          },
+          "materials": [
+            {
+              "uri": "${CI_PROJECT_URL}",
+              "digest": { "sha1": "${CI_COMMIT_SHA}" }
+            }
+          ]
+        }
+      }
+      EOF
+      echo "Provenance document generated:"
+      cat provenance.json
+  artifacts:
+    name: "provenance-${CI_COMMIT_SHORT_SHA}"
+    paths:
+      - provenance.json
+    expire_in: 1 year
+    expose_as: "SLSA Provenance"

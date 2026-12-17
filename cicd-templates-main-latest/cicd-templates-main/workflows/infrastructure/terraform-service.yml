@@ -1,0 +1,146 @@
+# ============================================================================
+# TERRAFORM SERVICE WORKFLOW
+# ============================================================================
+# fmt, provider setup, validate, Checkov, plan, publish the plan to JFrog,
+# SLSA provenance, a release bundle with Checkov evidence, then a manual apply.
+#
+# Include this file from the consumer project .gitlab-ci.yml:
+#
+#   variables:
+#     TF_ROOT: "src"
+#     ENVIRONMENT: "factory"
+#     TF_VAR_environment: "factory"
+#     TERRAFORM_BACKEND_CONFIG_FILE: "../environments/factory/backend.hcl"
+#     TF_PROVIDERS: "hashicorp/kubernetes:3.2.1"
+#     TERRAFORM_PROVIDER_REPO: "terraform-trusted-local"
+#     JFROG_REPO: "generic-trusted-local"
+#
+#   include:
+#     - project: "group-demo/cicd-templates"
+#       ref: "main"
+#       file: "workflows/infrastructure/terraform-service.yml"
+#
+# Image: devops-tools:5.0.0 (Terraform, Checkov, jf). Runner tags: k8s-runner, linux.
+# Providers: GET hashicorp/kubernetes 3.2.1 from terraform-trusted-local.
+# State: S3 backend. Plan/apply map S3_ACCESS_KEY_ID and S3_CA_FILE onto the AWS SDK.
+# Apply is manual on the default branch. When provenance and the release bundle
+# are in the pipeline, apply stays locked until those jobs succeed.
+# Provenance and the release bundle run only when TERRAFORM_RELEASE_BUNDLE is true.
+# ============================================================================
+
+stages:
+  - prepare
+  - quality
+  - validate
+  - security
+  - plan
+  - publish
+  - provenance
+  - release-bundle
+  - deploy
+
+variables:
+  TERRAFORM_IMAGE: "artifactory.local.environment-gdc.com.au/btp-docker-local/devops-tools:5.0.0"
+  CHECKOV_IMAGE: "artifactory.local.environment-gdc.com.au/btp-docker-local/devops-tools:5.0.0"
+  PROVENANCE_IMAGE: "artifactory.local.environment-gdc.com.au/btp-docker-local/devops-tools:5.0.0"
+  CHECKOV_TARGET_DIR: "."
+  CHECKOV_DOWNLOAD_EXTERNAL_MODULES: "false"
+  TERRAFORM_RELEASE_BUNDLE: "false"
+
+include:
+  - local: jobs/utilities/images.yml
+  - local: jobs/terraform/variables.yml
+  - local: jobs/jfrog/jfrog-setup.yml
+  - local: jobs/jfrog/jfrog-setup-offline.yml
+  - local: jobs/terraform/setup.yml
+  - local: jobs/terraform/fmt.yml
+  - local: jobs/terraform/validate.yml
+  - local: jobs/security/checkov.yml
+  - local: jobs/terraform/plan.yml
+  - local: jobs/jfrog/publish-artifact.yml
+  - local: jobs/security/provenance-terraform.yml
+  - local: jobs/jfrog/release-bundle-terraform.yml
+  - local: jobs/terraform/apply.yml
+
+validate:terraform:
+  needs:
+    - job: fmt:terraform
+    - job: terraform:setup
+
+security:checkov:
+  tags:
+    - k8s-runner
+    - linux
+  needs:
+    - job: validate:terraform
+
+plan:terraform:
+  needs:
+    - job: validate:terraform
+    - job: security:checkov
+    - job: terraform:setup
+
+jfrog-publish-artifact:
+  image:
+    name: $TERRAFORM_IMAGE
+    entrypoint: [""]
+  tags:
+    - k8s-runner
+    - linux
+  needs:
+    - job: plan:terraform
+      artifacts: true
+  variables:
+    JFROG_ARTIFACT_GLOB: "$TF_ROOT/tfplan*$ENVIRONMENT"
+    JFROG_TARGET_PATH: "$JFROG_REPO/$CI_PROJECT_NAME/$ENVIRONMENT/$CI_PIPELINE_ID/"
+  rules:
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $JFROG_URL && $JFROG_USER && $JFROG_TOKEN && ($JFROG_REPO || $JFROG_TARGET_PATH)'
+      when: on_success
+    - when: never
+  before_script:
+    - |
+      if [ -n "${RELEASE_NAME:-}" ]; then
+        export JFROG_ARTIFACT_GLOB="${TF_ROOT}/tfplan*${RELEASE_NAME}"
+      fi
+    - |
+      if ! command -v jf >/dev/null 2>&1; then
+        echo "[ERROR] jf CLI is required on the runner image." >&2
+        exit 1
+      fi
+    - !reference [.jfrog-cli-setup-offline, before_script]
+
+provenance:terraform:
+  rules:
+    - if: '$TERRAFORM_RELEASE_BUNDLE == "true" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+      when: on_success
+    - when: never
+
+jfrog-release-bundle-terraform:
+  rules:
+    - if: '$TERRAFORM_RELEASE_BUNDLE == "true" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $JFROG_URL && $JFROG_USER && $JFROG_TOKEN && $JFROG_REPO'
+      when: on_success
+    - when: never
+
+jfrog-evidence-terraform:
+  rules:
+    - if: '$TERRAFORM_RELEASE_BUNDLE == "true" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $JFROG_URL && $JFROG_USER && $JFROG_TOKEN && $JFROG_EVIDENCE_PRIVATE_KEY && $JFROG_EVIDENCE_KEY_ALIAS'
+      when: on_success
+    - when: never
+
+apply:terraform:
+  needs:
+    - job: plan:terraform
+      artifacts: true
+    - job: terraform:setup
+    - job: jfrog-publish-artifact
+      optional: true
+    - job: provenance:terraform
+      optional: true
+    - job: jfrog-release-bundle-terraform
+      optional: true
+    - job: jfrog-evidence-terraform
+      optional: true
+  rules:
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+      when: manual
+    - when: never

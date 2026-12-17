@@ -1,0 +1,62 @@
+# ============================================================================
+# NPM SERVICE WORKFLOW
+# ============================================================================
+# Complete workflow for Node.js/npm services (install/build/test/publish)
+#
+# Include this file in your project's .gitlab-ci.yml:
+#
+#   include:
+#     - project: 'gcp-official/devsecops-platform/cicd-templates'
+#       file: 'workflows/applications/npm-service.yml'
+#
+# This workflow is self-contained and includes all necessary job templates.
+# ============================================================================
+
+stages:
+  - install
+  - build
+  - test
+  - sast-secret-scan
+  - publish
+  - provenance
+
+include:
+  - project: 'gcp-official/devsecops-platform/cicd-templates'
+    file: 'jobs/utilities/images.yml'
+  - project: 'gcp-official/devsecops-platform/cicd-templates'
+    file: 'jobs/jfrog/variables.yml'
+  - project: 'gcp-official/devsecops-platform/cicd-templates'
+    file: 'jobs/npm/variables.yml'
+  - project: 'gcp-official/devsecops-platform/cicd-templates'
+    file: 'jobs/security/security-sast-secret.yml'
+  - project: 'gcp-official/devsecops-platform/cicd-templates'
+    file: 'jobs/npm/setup.yml'
+  - project: 'gcp-official/devsecops-platform/cicd-templates'
+    file: 'jobs/npm/install.yml'
+  - project: 'gcp-official/devsecops-platform/cicd-templates'
+    file: 'jobs/npm/build.yml'
+  - project: 'gcp-official/devsecops-platform/cicd-templates'
+    file: 'jobs/npm/test.yml'
+  - project: 'gcp-official/devsecops-platform/cicd-templates'
+    file: 'jobs/npm/package.yml'
+  - project: 'gcp-official/devsecops-platform/cicd-templates'
+    file: 'jobs/security/provenance.yml'
+  - project: 'gcp-official/devsecops-platform/cicd-templates'
+    file: 'jobs/jfrog/jfrog-setup.yml'
+  - project: 'gcp-official/devsecops-platform/cicd-templates'
+    file: 'jobs/jfrog/publish-artifact.yml'
+
+# Align shared provenance template with npm workflow dependencies/artifacts.
+provenance:
+  needs:
+    - job: jfrog-publish-artifact
+  variables:
+    PROVENANCE_JAR_ARTIFACT: "dist/*"
+
+# Publish npm build artifacts to JFrog after tarball is ready.
+jfrog-publish-artifact:
+  needs:
+    - job: package:npm
+      artifacts: true
+  variables:
+    JFROG_ARTIFACT_GLOB: "*.tar.gz"

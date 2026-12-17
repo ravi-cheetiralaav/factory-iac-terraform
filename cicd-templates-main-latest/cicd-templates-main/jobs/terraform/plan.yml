@@ -1,0 +1,107 @@
+# ============================================================================
+# TERRAFORM PLAN TEMPLATE
+# ============================================================================
+# Purpose: Produce an executable Terraform plan and machine-readable JSON report.
+#
+# Defaults can be overridden from root .gitlab-ci.yml or GitLab CI/CD variables:
+#   TERRAFORM_IMAGE               - Docker image used for Terraform jobs (defined centrally in jobs/utilities/images.yml)
+#   TF_ROOT                       - Terraform working directory
+#   TERRAFORM_INIT_OPTS           - Additional terraform init options
+#   TERRAFORM_PLAN_OPTS           - Additional terraform plan options
+#   TERRAFORM_PLAN_FILE           - Binary plan output file
+#   TERRAFORM_PLAN_JSON           - JSON plan report file
+#   TERRAFORM_USE_DETAILED_EXITCODE - Use detailed plan exit code handling
+#   TERRAFORM_INIT_BACKEND        - Initialize backend (true/false)
+#   TERRAFORM_BACKEND_CONFIG_FILE - Optional backend config file path override
+#   TERRAFORM_CACHE_KEY           - Cache key for .terraform state/plugins
+# ============================================================================
+
+.terraform-plan-base:
+  extends: .terraform-job-base
+  stage: plan
+  before_script:
+    - !reference [.terraform-providers, before_script]
+
+plan:terraform:
+  extends: .terraform-plan-base
+  script:
+    - |
+      if [ -n "${S3_ACCESS_KEY_ID:-}" ]; then
+        export AWS_ACCESS_KEY_ID="$S3_ACCESS_KEY_ID"
+        export AWS_SECRET_ACCESS_KEY="${S3_SECRET_ACCESS_KEY:-}"
+      fi
+      if [ -n "${S3_CA_FILE:-}" ]; then
+        export AWS_CA_BUNDLE="$S3_CA_FILE"
+      fi
+      export AWS_EC2_METADATA_DISABLED=true
+      if [ -n "${KUBECONFIG:-}" ]; then
+        export TF_VAR_kubeconfig_path="$KUBECONFIG"
+      fi
+      if [ -n "${KUBECONFIG_CONTEXT:-}" ]; then
+        export TF_VAR_kubeconfig_context="$KUBECONFIG_CONTEXT"
+      fi
+      if [ -z "${TF_VAR_environment:-}" ] && [ -n "${ENVIRONMENT:-}" ]; then
+        export TF_VAR_environment="$ENVIRONMENT"
+      fi
+      if [ -z "${ENVIRONMENT:-}" ]; then
+        echo "ERROR: ENVIRONMENT must be specified"
+        exit 1
+      fi
+      echo "Planning environment: $ENVIRONMENT"
+      if [ "$TERRAFORM_INIT_BACKEND" = "true" ]; then
+        BACKEND_CONFIG_FILE="${TERRAFORM_BACKEND_CONFIG_FILE:-environments/$ENVIRONMENT/backend.hcl}"
+        terraform -chdir="$TF_ROOT" init -reconfigure -backend-config="$BACKEND_CONFIG_FILE" $TERRAFORM_INIT_OPTS
+      else
+        terraform -chdir="$TF_ROOT" init -reconfigure -backend=false $TERRAFORM_INIT_OPTS
+      fi
+      find "$TF_ROOT/.terraform/providers" -type f -exec chmod a+x {} + 2>/dev/null || true
+    - |
+      # -detailed-exitcode: 0 = no changes, 1 = plan error, 2 = changes pending; set +e to capture the code.
+      if [ "$TERRAFORM_USE_DETAILED_EXITCODE" = "true" ]; then
+        set +e
+        terraform -chdir="$TF_ROOT" plan -detailed-exitcode -out="$TERRAFORM_PLAN_FILE" $TERRAFORM_PLAN_OPTS
+        PLAN_EXIT_CODE=$?
+        set -e
+        if [ "$PLAN_EXIT_CODE" -eq 1 ]; then
+          echo "Terraform plan failed"
+          exit 1
+        fi
+        if [ "$PLAN_EXIT_CODE" -eq 0 ]; then
+          echo "Terraform plan completed with no changes"
+        fi
+        if [ "$PLAN_EXIT_CODE" -eq 2 ]; then
+          echo "Terraform plan detected changes"
+        fi
+      else
+        terraform -chdir="$TF_ROOT" plan -out="$TERRAFORM_PLAN_FILE" $TERRAFORM_PLAN_OPTS
+      fi
+    - |
+      # RELEASE_NAME labels the published copy. Without it, the environment name is used.
+      PLAN_SUFFIX="${RELEASE_NAME:-$ENVIRONMENT}"
+      cp "$TF_ROOT/$TERRAFORM_PLAN_FILE" "$TF_ROOT/$TERRAFORM_PLAN_FILE-$PLAN_SUFFIX"
+    - |
+      # Keep a companion lock file so apply can reuse the same dependency selections as this plan.
+      PLAN_SUFFIX="${RELEASE_NAME:-$ENVIRONMENT}"
+      if [ -f "$TF_ROOT/.terraform.lock.hcl" ]; then
+        cp "$TF_ROOT/.terraform.lock.hcl" "$TF_ROOT/$TERRAFORM_PLAN_FILE-$PLAN_SUFFIX.lock.hcl"
+      fi
+    # Convert binary plan to JSON for GitLab's MR plan diff widget and downstream policy tooling.
+    - terraform -chdir="$TF_ROOT" show -json "$TERRAFORM_PLAN_FILE" > "$TF_ROOT/$TERRAFORM_PLAN_JSON"
+    - |
+      PLAN_SUFFIX="${RELEASE_NAME:-$ENVIRONMENT}"
+      cp "$TF_ROOT/$TERRAFORM_PLAN_JSON" "$TF_ROOT/$TERRAFORM_PLAN_JSON-$PLAN_SUFFIX"
+  artifacts:
+    name: "terraform-plan-$ENVIRONMENT-$CI_COMMIT_SHORT_SHA"
+    paths:
+      - $TF_ROOT/$TERRAFORM_PLAN_FILE
+      - $TF_ROOT/$TERRAFORM_PLAN_JSON
+      - $TF_ROOT/tfplan-*
+      - $TF_ROOT/tfplan.json-*
+    reports:
+      terraform: $TF_ROOT/$TERRAFORM_PLAN_JSON
+    expire_in: 1 day
+  rules:
+    - if: $CI_COMMIT_BRANCH
+      exists:
+        - "**/*.tf"
+

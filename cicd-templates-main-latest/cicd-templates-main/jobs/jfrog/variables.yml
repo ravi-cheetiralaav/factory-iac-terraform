@@ -1,0 +1,63 @@
+# ============================================================================
+# JFROG VARIABLES CATALOG
+# ============================================================================
+# Purpose: Centralize JFrog-related CI/CD variables in one include, similar to
+#          jobs/utilities/images.yml.
+#
+# Usage:
+#   include:
+#     - project: 'gcp-official/devsecops-platform/cicd-templates'
+#       file: 'jobs/jfrog/variables.yml'
+#
+# Notes:
+# - These are safe defaults/placeholders. Set real values in GitLab CI/CD
+#   variables (preferred) or override in your root .gitlab-ci.yml.
+# - This file intentionally avoids forcing behavior changes in existing jobs.
+# ============================================================================
+
+variables:
+  # -- Core JFrog connectivity/auth -------------------------------------------
+  JFROG_URL: "https://trialiraviav.jfrog.io"
+  JFROG_USER: ""
+  JFROG_TOKEN: ""
+  JFROG_PROJECT_KEY: ""
+  JFROG_ENFORCE_CONNECTIVITY: "false"
+
+  # -- Generic JFrog repositories ---------------------------------------------
+  JFROG_REPO: ""
+  JFROG_DOCKER_REPO: ""
+
+  # -- Publish artifact defaults ----------------------------------------------
+  JFROG_ARTIFACT_GLOB: "target/*.jar"
+  JFROG_TARGET_PATH: ""
+  JFROG_PUBLISH_FLAT: "true"
+  JFROG_PUBLISH_BUILD_INFO: "true"
+  JFROG_PUBLISH_DOTENV: "jfrog-artifact.env"
+
+  # -- Download artifact defaults ---------------------------------------------
+  JFROG_DOWNLOAD_REPO: ""
+  JFROG_DOWNLOAD_PATTERN: ""
+  JFROG_DOWNLOAD_PATH: ""
+  JFROG_DOWNLOAD_TARGET_DIR: "downloads"
+  JFROG_DOWNLOAD_FLAT: "false"
+  JFROG_DOWNLOAD_FAIL_NO_OP: "true"
+  JFROG_DOWNLOAD_DOTENV: "jfrog-download.env"
+
+  # -- Release bundle defaults ------------------------------------------------
+  JFROG_RB_NAME: ""
+  JFROG_RB_VERSION: "$BUILD_VERSION"
+  JFROG_EVIDENCE_DIR: "evidence"
+  JFROG_PROVENANCE_FILE: "provenance.json"
+  JFROG_PROVENANCE_PREDICATE_TYPE: "https://slsa.dev/provenance/v0.2"
+
+
+  # -- JFrog-backed Maven/NuGet source defaults -------------------------------
+  MAVEN_MIRROR_URL: ""
+  MAVEN_ENFORCE_JFROG_ONLY: "false"
+
+  NUGET_REPO: "npk"
+  # Leave empty by default; nuget-setup derives from JFROG_URL when present.
+  NUGET_SOURCE_URL: ""
+  NUGET_SOURCE_NAME: "jfrog"
+  NUGET_ENFORCE_JFROG_ONLY: "true"
+

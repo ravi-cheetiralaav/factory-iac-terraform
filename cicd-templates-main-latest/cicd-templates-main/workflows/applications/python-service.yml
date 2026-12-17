@@ -1,0 +1,90 @@
+# ============================================================================
+# PYTHON SERVICE WORKFLOW
+# ============================================================================
+# Complete workflow for Python services (install/lint/test/publish)
+#
+# Include this file in your project's .gitlab-ci.yml:
+#
+#   include:
+#     - project: 'gcp-official/devsecops-platform/cicd-templates'
+#       file: 'workflows/applications/python-service.yml'
+#
+# This workflow is self-contained and includes all necessary job templates.
+# ============================================================================
+
+stages:
+  - install
+  - lint
+  - test
+  - sast-secret-scan
+  - publish
+  - provenance
+
+include:
+  - project: 'gcp-official/devsecops-platform/cicd-templates'
+    file: 'jobs/utilities/images.yml'
+  - project: 'gcp-official/devsecops-platform/cicd-templates'
+    file: 'jobs/jfrog/variables.yml'
+  - project: 'gcp-official/devsecops-platform/cicd-templates'
+    file: 'jobs/python/variables.yml'
+  - project: 'gcp-official/devsecops-platform/cicd-templates'
+    file: 'jobs/security/security-sast-secret.yml'
+  - project: 'gcp-official/devsecops-platform/cicd-templates'
+    file: 'jobs/python/setup.yml'
+  - project: 'gcp-official/devsecops-platform/cicd-templates'
+    file: 'jobs/python/install.yml'
+  - project: 'gcp-official/devsecops-platform/cicd-templates'
+    file: 'jobs/python/lint.yml'
+  - project: 'gcp-official/devsecops-platform/cicd-templates'
+    file: 'jobs/python/test.yml'
+  - project: 'gcp-official/devsecops-platform/cicd-templates'
+    file: 'jobs/python/package.yml'
+  - project: 'gcp-official/devsecops-platform/cicd-templates'
+    file: 'jobs/security/provenance.yml'
+  - project: 'gcp-official/devsecops-platform/cicd-templates'
+    file: 'jobs/jfrog/jfrog-setup.yml'
+  - project: 'gcp-official/devsecops-platform/cicd-templates'
+    file: 'jobs/jfrog/publish-artifact.yml'
+
+# Align shared provenance template with Python workflow dependencies/artifacts.
+test:python:
+  needs:
+    - job: install:python
+      artifacts: true
+    - job: lint:python
+      artifacts: false
+
+package:python:
+  needs:
+    - job: install:python
+      artifacts: true
+    - job: test:python
+      artifacts: false
+      optional: true
+    - job: lint:python
+      artifacts: false
+      optional: true
+    - job: semgrep-sast
+      artifacts: false
+      optional: true
+    - job: secret_detection
+      artifacts: false
+      optional: true
+    - job: spotbugs-sast
+      artifacts: false
+      optional: true
+
+# Publish Python tarball to JFrog after packaging is ready.
+jfrog-publish-artifact:
+  needs:
+    - job: package:python
+      artifacts: true
+  variables:
+    JFROG_ARTIFACT_GLOB: "*.tar.gz"
+
+provenance:
+  needs:
+    - job: jfrog-publish-artifact
+  variables:
+    PROVENANCE_JAR_ARTIFACT: "dist/*"
+    JFROG_ARTIFACT_GLOB: "dist/*"

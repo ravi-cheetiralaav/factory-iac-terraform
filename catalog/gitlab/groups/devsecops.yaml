@@ -2,6 +2,9 @@ name: DevSecOps
 path: devsecops
 description: DevSecOps tooling, policy, and compliance
 parent_group: platform-engineering
+visibility_level: internal
+# Projects can override this default with their own visibility_level.
+default_project_visibility: internal
 archive_on_destroy: true
 member_groups:
   - group: platform-owners

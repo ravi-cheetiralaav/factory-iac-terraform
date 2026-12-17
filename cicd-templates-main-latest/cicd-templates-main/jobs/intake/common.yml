@@ -1,0 +1,56 @@
+# ============================================================================
+# INTAKE JOB HELPERS
+# ============================================================================
+# Hidden templates shared by intake stage jobs.
+# ============================================================================
+
+.intake-resolve-scripts:
+  script: |
+    set -euo pipefail
+    export INTAKE_WORK_DIR="${INTAKE_WORK_DIR:-$CI_PROJECT_DIR/intake-work}"
+    export INTAKE_RESULTS_JSON="${INTAKE_RESULTS_JSON:-$INTAKE_WORK_DIR/results.json}"
+    export INTAKE_REPORT_MD="${INTAKE_REPORT_MD:-$INTAKE_WORK_DIR/intake-report.md}"
+    mkdir -p "$INTAKE_WORK_DIR"
+    if [ -d "$CI_PROJECT_DIR/scripts/intake" ]; then
+      export INTAKE_SCRIPTS="$CI_PROJECT_DIR/scripts/intake"
+    else
+      rm -rf "$CI_PROJECT_DIR/.cicd-templates"
+      _base="${INTAKE_GIT_BASE_URL:-${CI_SERVER_URL}}"
+      _base="${_base%/}"
+      _scheme="${_base%%://*}"
+      _rest="${_base#*://}"
+      _CLONE_URL="${_scheme}://gitlab-ci-token:${CI_JOB_TOKEN}@${_rest}/${CICD_TEMPLATES_PROJECT}.git"
+      echo "[INFO] Cloning ${CICD_TEMPLATES_PROJECT} from ${_base}"
+      if [ "${INTAKE_GIT_SSL_NO_VERIFY:-true}" = "true" ]; then
+        git -c http.sslVerify=false clone --depth 1 --branch "${CICD_TEMPLATES_REF:-main}" \
+          "$_CLONE_URL" "$CI_PROJECT_DIR/.cicd-templates"
+      else
+        git clone --depth 1 --branch "${CICD_TEMPLATES_REF:-main}" \
+          "$_CLONE_URL" "$CI_PROJECT_DIR/.cicd-templates"
+      fi
+      export INTAKE_SCRIPTS="$CI_PROJECT_DIR/.cicd-templates/scripts/intake"
+    fi
+    if [ ! -d "$INTAKE_SCRIPTS" ]; then
+      echo "[ERROR] Intake scripts not found at $INTAKE_SCRIPTS (ref=${CICD_TEMPLATES_REF:-main})." >&2
+      exit 1
+    fi
+    echo "[INFO] INTAKE_SCRIPTS=$INTAKE_SCRIPTS"
+
+.intake-job-base:
+  image: $INTAKE_IMAGE
+  tags:
+    - k8s-runner
+    - linux
+  interruptible: true
+  retry:
+    max: 1
+    when:
+      - runner_system_failure
+      - stuck_or_timeout_failure
+  artifacts:
+    when: always
+    expire_in: 14 days
+    # Results only. Binaries stay on the intake:ingest pod (GitLab 413).
+    paths:
+      - intake-work/results.json
+      - intake-work/intake-report.md

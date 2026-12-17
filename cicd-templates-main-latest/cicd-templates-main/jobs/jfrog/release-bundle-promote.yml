@@ -1,0 +1,67 @@
+# ============================================================================
+# JFROG RELEASE BUNDLE PROMOTE TEMPLATE
+# ============================================================================
+# Purpose: Promote an existing JFrog Release Bundle v2 to a target environment.
+#
+# Required CI/CD variables:
+#   JFROG_URL         - https://yourcompany.jfrog.io           [masked]
+#   JFROG_USER        - Artifactory service account username
+#   JFROG_TOKEN       - Artifactory Identity Token             [masked + protected]
+#   JFROG_RB_NAME     - Release bundle name to promote
+#
+# Optional variables:
+#   JFROG_PROJECT_KEY          - JFrog project key for project-scoped promotion
+#   JFROG_RELEASE_BUNDLE_IMAGE - Runtime image (default: ubuntu:22.04)
+#   JFROG_RB_VERSION           - Bundle version to promote
+#                                (default: $CI_COMMIT_TAG -> $BUILD_VERSION -> v.$CI_PIPELINE_ID)
+#   JFROG_RB_PROMOTE_ENV       - Target environment for release-bundle promotion
+#                                (default: $ENV)
+#
+# Example command:
+#   jf release-bundle-promote \
+#     orderservice \
+#     ${CI_COMMIT_TAG} \
+#     ${ENV}
+#
+# Notes:
+# - This template promotes an already-created release bundle; it does not create one.
+# - Caller can add `needs:` for upstream bundle creation jobs when required.
+# ============================================================================
+
+variables:
+  JFROG_RB_VERSION: "$BUILD_VERSION"
+  JFROG_RB_PROMOTE_ENV: "$ENV"
+
+.jfrog-release-bundle-promote-base:
+  extends: .jfrog-cli-setup
+  stage: release-bundle
+  image: $JFROG_RELEASE_BUNDLE_IMAGE
+
+jfrog-release-bundle-promote:
+  extends: .jfrog-release-bundle-promote-base
+  rules:
+    - if: '$JFROG_URL && $JFROG_TOKEN && $JFROG_RB_NAME && ($JFROG_RB_PROMOTE_ENV || $ENV)'
+      when: manual
+    - when: never
+  script:
+    - export PATH="$HOME/.jfrog/bin:$PATH"
+    - |
+      RB_VERSION="${JFROG_RB_VERSION:-${CI_COMMIT_TAG:-${BUILD_VERSION:-v.${CI_PIPELINE_ID}}}}"
+      TARGET_ENV="${JFROG_RB_PROMOTE_ENV:-${ENV:-}}"
+
+      if [ -z "$TARGET_ENV" ]; then
+        echo "ERROR: JFROG_RB_PROMOTE_ENV or ENV must be set to promote a release bundle." >&2
+        exit 1
+      fi
+
+      RB_PROJECT_ARGS=""
+      [ -n "${JFROG_PROJECT_KEY:-}" ] && RB_PROJECT_ARGS="--project=$JFROG_PROJECT_KEY"
+
+      echo ">>> Promoting Release Bundle '$JFROG_RB_NAME' v'$RB_VERSION' to '$TARGET_ENV'..."
+      jf release-bundle-promote \
+        "$JFROG_RB_NAME" \
+        "$RB_VERSION" \
+        "$TARGET_ENV" \
+        $RB_PROJECT_ARGS
+
+      echo ">>> Release Bundle '$JFROG_RB_NAME' v'$RB_VERSION' promoted to '$TARGET_ENV'."

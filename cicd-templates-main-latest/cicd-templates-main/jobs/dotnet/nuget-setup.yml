@@ -1,0 +1,114 @@
+# ============================================================================
+# NUGET SHARED SETUP TEMPLATE
+# ============================================================================
+# Purpose: Reusable NuGet source/bootstrap for .NET restore jobs.
+#
+# This hidden template is intended to be included before .NET restore templates
+# and extended by dotnet/msbuild restore base jobs.
+#
+# Supported variable names:
+#   Preferred (generic):
+#     NUGET_SOURCE_URL, NUGET_SOURCE_NAME,
+#     NUGET_REPO, NUGET_ENFORCE_JFROG_ONLY
+#   Credentials:
+#     JFROG_USER and JFROG_TOKEN
+# ============================================================================
+
+.nuget-setup:
+  before_script:
+    - set -euo pipefail
+    - command -v dotnet >/dev/null
+    - |
+      _ENFORCE_JFROG_ONLY="${NUGET_ENFORCE_JFROG_ONLY:-false}"
+
+      _SOURCE_URL="${NUGET_SOURCE_URL:-}"
+      _SOURCE_NAME="${NUGET_SOURCE_NAME:-jfrog}"
+      _SOURCE_USER="${JFROG_USER:-}"
+      _SOURCE_PASSWORD="${JFROG_TOKEN:-}"
+      _SOURCE_REPO="${NUGET_REPO:-nuget-mirror-local}"
+
+      # Normalize common relative-path source values to absolute JFrog URL.
+      if [ -n "${_SOURCE_URL}" ] && [ "${_SOURCE_URL#/}" != "${_SOURCE_URL}" ] && [ -n "${JFROG_URL:-}" ]; then
+        _SOURCE_URL="${JFROG_URL%/}${_SOURCE_URL}"
+      fi
+
+      if [ -z "${_SOURCE_URL}" ] && [ -n "${JFROG_URL:-}" ]; then
+        # Auto-derive URL from JFROG_URL + repo name when no explicit source is provided.
+        _SOURCE_URL="${JFROG_URL%/}/artifactory/api/nuget/${_SOURCE_REPO}"
+      fi
+
+      # Reject non-absolute URLs early; a relative value at enforcement time would cause a cryptic restore failure.
+      if [ -n "${_SOURCE_URL}" ] && [ "${_SOURCE_URL#http://}" = "${_SOURCE_URL}" ] && [ "${_SOURCE_URL#https://}" = "${_SOURCE_URL}" ]; then
+        if [ "${_ENFORCE_JFROG_ONLY}" = "true" ]; then
+          echo "[ERROR] NUGET_ENFORCE_JFROG_ONLY=true requires an absolute http(s) NuGet source URL. Current value: ${_SOURCE_URL}" >&2
+          echo "[ERROR] Set JFROG_URL (recommended) or NUGET_SOURCE_URL to a full URL like https://<host>/artifactory/api/nuget/<repo>." >&2
+          exit 1
+        fi
+      fi
+
+      NUGET_CONFIG_FILE="$CI_PROJECT_DIR/NuGet.airgap.config"
+      export NUGET_CONFIG_FILE
+
+      if [ "${_ENFORCE_JFROG_ONLY}" = "true" ] && [ -z "${_SOURCE_URL}" ]; then
+        echo "[ERROR] NUGET_ENFORCE_JFROG_ONLY=true requires a NuGet source URL" >&2
+        exit 1
+      fi
+
+      if [ "${_ENFORCE_JFROG_ONLY}" = "true" ]; then
+        if [ -z "${_SOURCE_USER}" ] || [ -z "${_SOURCE_PASSWORD}" ]; then
+          echo "[ERROR] NUGET_ENFORCE_JFROG_ONLY=true requires JFROG_USER and JFROG_TOKEN to be set" >&2
+          exit 1
+        fi
+      fi
+
+      if [ -n "${_SOURCE_URL}" ]; then
+        # Generate a minimal NuGet.config with <clear/> to block all default feeds, then register only the JFrog source.
+        printf '%s\n' \
+          '<?xml version="1.0" encoding="utf-8"?>' \
+          '<configuration>' \
+          '  <packageSources>' \
+          '    <clear />' \
+          "    <add key=\"${_SOURCE_NAME}\" value=\"${_SOURCE_URL}\" />" \
+          '  </packageSources>' \
+          '</configuration>' > "$NUGET_CONFIG_FILE"
+
+        if [ -n "${_SOURCE_USER}" ] && [ -n "${_SOURCE_PASSWORD}" ]; then
+          # Source is already present in the generated config; update it with credentials.
+          dotnet nuget update source "${_SOURCE_NAME}" \
+            --source "${_SOURCE_URL}" \
+            --username "${_SOURCE_USER}" \
+            --password "${_SOURCE_PASSWORD}" \
+            --store-password-in-clear-text \
+            --configfile "$NUGET_CONFIG_FILE" \
+            1>/dev/null
+        fi
+
+        export NUGET_EFFECTIVE_SOURCE_URL="${_SOURCE_URL}"
+        echo "[INFO] NuGet source configured -> ${_SOURCE_NAME} (${_SOURCE_URL})"
+      else
+        export NUGET_EFFECTIVE_SOURCE_URL=""
+        echo "[INFO] NuGet source not configured — using default restore source resolution"
+      fi
+
+      if [ "${_ENFORCE_JFROG_ONLY}" = "true" ]; then
+        [ -n "${_SOURCE_URL}" ] || {
+          echo "[ERROR] JFrog-only enforcement failed: source URL missing" >&2
+          exit 1
+        }
+        case "${_SOURCE_URL}" in
+          http://*|https://*) ;;
+          *)
+            echo "[ERROR] JFrog-only enforcement failed: source URL must be absolute http(s), got '${_SOURCE_URL}'" >&2
+            exit 1
+            ;;
+        esac
+        grep -q '<clear />' "$NUGET_CONFIG_FILE" || {
+          echo "[ERROR] JFrog-only enforcement failed: package source clear directive missing" >&2
+          exit 1
+        }
+        grep -q "${_SOURCE_URL}" "$NUGET_CONFIG_FILE" || {
+          echo "[ERROR] JFrog-only enforcement failed: source URL not found in NuGet config" >&2
+          exit 1
+        }
+        echo "[INFO] JFrog-only enforcement checks passed"
+      fi

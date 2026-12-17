@@ -1,0 +1,103 @@
+# ============================================================================
+# DOCKER STARTUP VERIFICATION TEMPLATE
+# ============================================================================
+# Purpose: Pull image from JFrog, start container, confirm it is up (or oneshot OK).
+#
+# - Long-running services: status "running" = pass
+# - Oneshot images (exit 0): ExitCode 0 = pass
+# - Non-zero exit or dead = fail
+#
+# Requires docker-push dotenv JFROG_IMAGE_TAG.
+# Host Docker on tags docker + linux. No DinD. No signature job required.
+# ============================================================================
+
+variables:
+  VERIFY_IMAGE_TAG: ""
+  VERIFY_CONTAINER_NAME_PREFIX: "${CI_PROJECT_PATH_SLUG}-verify"
+  # Optional port publish (leave empty to skip -p). Sample oneshot needs no ports.
+  VERIFY_CONTAINER_PORT_MAP: ""
+  VERIFY_MAX_STARTUP_ATTEMPTS: "20"
+  VERIFY_STARTUP_SLEEP_SEC: "2"
+
+.verify-jfrog-image-startup-base:
+  extends:
+    - .docker-host-runner
+    - .jfrog-docker-login-setup
+  stage: verification
+  rules:
+    - if: '$JFROG_URL && $JFROG_USER && $JFROG_TOKEN && $JFROG_DOCKER_REPO'
+      when: on_success
+    - when: never
+
+verify-jfrog-image-startup:
+  extends: .verify-jfrog-image-startup-base
+  needs:
+    - job: docker-push
+      artifacts: true
+  script:
+    - |
+      set -euo pipefail
+      RESOLVED_IMAGE_TAG="${JFROG_IMAGE_TAG:-}"
+      if [ -z "$RESOLVED_IMAGE_TAG" ] && [ -n "${VERIFY_IMAGE_TAG:-}" ]; then
+        RESOLVED_IMAGE_TAG="$VERIFY_IMAGE_TAG"
+        echo ">>> Using VERIFY_IMAGE_TAG fallback: $RESOLVED_IMAGE_TAG"
+      fi
+      if [ -z "$RESOLVED_IMAGE_TAG" ]; then
+        echo "Image tag is empty. Provide JFROG_IMAGE_TAG from docker-push or set VERIFY_IMAGE_TAG."
+        exit 1
+      fi
+
+      CONTAINER_NAME="${VERIFY_CONTAINER_NAME_PREFIX}-${CI_PIPELINE_ID}"
+      docker rm -f "$CONTAINER_NAME" 2>/dev/null || true
+
+      echo ">>> Pulling image: $RESOLVED_IMAGE_TAG"
+      docker pull "$RESOLVED_IMAGE_TAG"
+
+      PORT_ARGS=""
+      if [ -n "${VERIFY_CONTAINER_PORT_MAP:-}" ]; then
+        PORT_ARGS="-p ${VERIFY_CONTAINER_PORT_MAP}"
+      fi
+
+      echo ">>> Starting container: $CONTAINER_NAME"
+      # shellcheck disable=SC2086
+      docker run -d --name "$CONTAINER_NAME" $PORT_ARGS "$RESOLVED_IMAGE_TAG"
+
+      echo ">>> Verifying container is up (or oneshot exit 0)..."
+      for i in $(seq 1 "${VERIFY_MAX_STARTUP_ATTEMPTS}"); do
+        STATE=$(docker inspect -f '{{.State.Status}}' "$CONTAINER_NAME" 2>/dev/null || true)
+        EXIT_CODE=$(docker inspect -f '{{.State.ExitCode}}' "$CONTAINER_NAME" 2>/dev/null || echo "1")
+
+        if [ "$STATE" = "running" ]; then
+          echo "PASS: container is running."
+          exit 0
+        fi
+
+        if [ "$STATE" = "exited" ]; then
+          if [ "$EXIT_CODE" = "0" ]; then
+            echo "PASS: oneshot container exited 0 (image ran successfully)."
+            exit 0
+          fi
+          echo "FAIL: container exited with code ${EXIT_CODE}"
+          docker logs "$CONTAINER_NAME" || true
+          exit 1
+        fi
+
+        if [ "$STATE" = "dead" ]; then
+          echo "FAIL: container is dead"
+          docker logs "$CONTAINER_NAME" || true
+          exit 1
+        fi
+
+        sleep "${VERIFY_STARTUP_SLEEP_SEC}"
+      done
+
+      echo "FAIL: container did not become running or exit 0 in time (last state=${STATE:-unknown})"
+      docker logs "$CONTAINER_NAME" || true
+      exit 1
+  after_script:
+    - |
+      CONTAINER_NAME="${VERIFY_CONTAINER_NAME_PREFIX}-${CI_PIPELINE_ID}"
+      docker rm -f "$CONTAINER_NAME" 2>/dev/null || true
+      if [ -n "${JF_DOCKER_REGISTRY:-}" ]; then
+        docker logout "$JF_DOCKER_REGISTRY" || true
+      fi

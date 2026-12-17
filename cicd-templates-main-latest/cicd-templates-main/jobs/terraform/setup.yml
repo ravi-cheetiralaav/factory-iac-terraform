@@ -1,0 +1,101 @@
+# ============================================================================
+# TERRAFORM SETUP
+# ============================================================================
+# Pull provider zips from tf-providers into /tmp/.tf-mirror (filesystem_mirror).
+# Packed layout: registry.terraform.io/<source>/terraform-provider-<name>_<ver>_<os_arch>.zip
+# Each job re-runs this. No GitLab artifact for zips.
+# ============================================================================
+
+.terraform-job-base:
+  image:
+    name: $TERRAFORM_IMAGE
+    entrypoint: [""]
+  tags:
+    - k8s-runner
+    - linux
+  interruptible: true
+  retry:
+    max: 1
+    when:
+      - runner_system_failure
+      - stuck_or_timeout_failure
+
+.terraform-providers:
+  before_script:
+    - set -euo pipefail
+    - test -d "$TF_ROOT"
+    - |
+      ORIGIN="${JFROG_URL%/}"
+      # Drop a trailing /artifactory path only. The hostname itself is
+      # artifactory.local..., so a suffix match on /artifactory* would eat it.
+      case "$ORIGIN" in
+        */artifactory) ORIGIN="${ORIGIN%/artifactory}" ;;
+        */artifactory/*) ORIGIN="${ORIGIN%%/artifactory/*}" ;;
+      esac
+      REPO="${TERRAFORM_PROVIDER_REPO:-tf-providers}"
+      MIRROR="/tmp/.tf-mirror"
+      RC="${TF_CLI_CONFIG_FILE:-/tmp/terraform.rc}"
+      PLATFORM="${TERRAFORM_PROVIDER_PLATFORM:-linux_amd64}"
+      rm -rf "$MIRROR"
+      mkdir -p "$MIRROR"
+      if [ -z "${TF_PROVIDERS:-}" ]; then
+        echo "[ERROR] Set TF_PROVIDERS (example: hashicorp/google:7.39.0)." >&2
+        exit 1
+      fi
+      for spec in $(echo "$TF_PROVIDERS" | tr ', ' '\n'); do
+        [ -n "$spec" ] || continue
+        source="${spec%%:*}"
+        version="${spec##*:}"
+        name="${source##*/}"
+        zip="terraform-provider-${name}_${version}_${PLATFORM}.zip"
+        dest="${MIRROR}/registry.terraform.io/${source}"
+        mkdir -p "$dest"
+        packed="${dest}/${zip}"
+        fetched=""
+        for rel in \
+          "registry.terraform.io/${source}/${zip}" \
+          "${zip}"; do
+          echo "[INFO] GET ${ORIGIN}/artifactory/${REPO}/${rel}"
+          if [ -n "${JFROG_TOKEN:-}" ]; then
+            curl -fsSL -H "Authorization: Bearer ${JFROG_TOKEN}" -o "$packed" "${ORIGIN}/artifactory/${REPO}/${rel}" && fetched="yes" || true
+          else
+            curl -fsSL -o "$packed" "${ORIGIN}/artifactory/${REPO}/${rel}" && fetched="yes" || true
+          fi
+          if [ -n "$fetched" ]; then
+            echo "[INFO] ${source} ${version} -> ${packed}"
+            break
+          fi
+        done
+        if [ -z "$fetched" ]; then
+          echo "[ERROR] Provider not in ${REPO}: ${source} ${version}" >&2
+          exit 1
+        fi
+      done
+      cat > "$RC" <<EOF
+      provider_installation {
+        filesystem_mirror {
+          path    = "${MIRROR}"
+          include = ["registry.terraform.io/*/*"]
+        }
+        direct {
+          exclude = ["registry.terraform.io/*/*"]
+        }
+      }
+      EOF
+      export TF_CLI_CONFIG_FILE="$RC"
+      echo "--- terraform.rc ---"
+      cat "$RC"
+      terraform version
+
+terraform:setup:
+  extends:
+    - .terraform-job-base
+    - .terraform-providers
+  stage: prepare
+  script:
+    - echo "[INFO] Providers ready (re-fetched in validate/plan/apply)"
+  rules:
+    - if: '$CI_COMMIT_BRANCH && $TF_PROVIDERS && $JFROG_URL'
+      exists:
+        - "**/*.tf"
+    - when: never

@@ -1,0 +1,89 @@
+# ============================================================================
+# RESTORE TEMPLATE - MSBuild
+# ============================================================================
+# Purpose: Restore NuGet dependencies using MSBuild restore target
+#
+# Defaults can be overridden from root .gitlab-ci.yml or GitLab CI/CD variables:
+#   MSBUILD_RESTORE_IMAGE      - Docker image for restore environment
+#   MSBUILD_RESTORE_TARGET     - Solution/project path to restore (default: .)
+#   MSBUILD_RESTORE_OPTS       - Additional MSBuild restore options
+#   MSBUILD_RESTORE_CACHE_KEY  - Cache key for NuGet package cache
+#   NUGET_SOURCE_URL           - NuGet feed URL (for air-gapped/JFrog restores)
+#   NUGET_SOURCE_NAME          - NuGet source name (default: jfrog)
+#   NUGET_USER                 - Optional username for authenticated source
+#   NUGET_PASSWORD             - Optional password/token for authenticated source
+#   NUGET_ENFORCE_JFROG_ONLY   - true/false to fail if source is not configured
+#   NUGET_RESTORE_DIAGNOSTICS  - true/false to print active NuGet source config
+#   NUGET_FORCE_COLD_RESTORE   - true/false to clear local caches before restore
+#
+# Notes:
+# - MSBUILD_RESTORE_IMAGE is defined centrally in jobs/utilities/images.yml
+# - Job is interruptible to reduce wasted runner time on superseded pipelines.
+# - Cache policy is pull-push to improve dependency reuse across jobs.
+# ============================================================================
+
+variables:
+  MSBUILD_RESTORE_TARGET: "."
+  MSBUILD_RESTORE_OPTS: "/nologo /v:minimal"
+  MSBUILD_RESTORE_CACHE_KEY: "$CI_COMMIT_REF_SLUG"
+  NUGET_PACKAGES: "$CI_PROJECT_DIR/.nuget/packages"
+  NUGET_RESTORE_DIAGNOSTICS: "false"
+  NUGET_FORCE_COLD_RESTORE: "false"
+
+.restore-msbuild-base:
+  extends: .nuget-setup
+  stage: restore
+  image: $MSBUILD_RESTORE_IMAGE
+  interruptible: true
+  retry:
+    max: 1
+    when:
+      - runner_system_failure
+      - stuck_or_timeout_failure
+  cache:
+    key: "$MSBUILD_RESTORE_CACHE_KEY"
+    policy: pull-push
+    when: on_success
+    paths:
+      - .nuget/packages/
+
+restore:msbuild:
+  extends: .restore-msbuild-base
+  script:
+    - echo "Restoring dependencies via MSBuild..."
+    - |
+      # Dump active NuGet source list to help diagnose air-gapped or misconfigured feed issues.
+      if [ "${NUGET_RESTORE_DIAGNOSTICS:-false}" = "true" ]; then
+        echo "[DEBUG] NUGET_EFFECTIVE_SOURCE_URL=${NUGET_EFFECTIVE_SOURCE_URL:-<default-resolution>}"
+        if [ -n "${NUGET_CONFIG_FILE:-}" ] && [ -f "$NUGET_CONFIG_FILE" ]; then
+          echo "[DEBUG] Using NuGet config: $NUGET_CONFIG_FILE"
+          cat "$NUGET_CONFIG_FILE"
+          dotnet nuget list source --configfile "$NUGET_CONFIG_FILE"
+        else
+          echo "[DEBUG] No explicit NuGet config file provided"
+          dotnet nuget list source
+        fi
+      fi
+    - |
+      # Clear on-disk packages AND NuGet HTTP caches to guarantee a fresh network fetch.
+      if [ "${NUGET_FORCE_COLD_RESTORE:-false}" = "true" ]; then
+        echo "[INFO] Clearing NuGet caches for cold restore"
+        rm -rf "$NUGET_PACKAGES"
+        dotnet nuget locals all --clear
+      fi
+    - |
+      # Pin restore to the JFrog feed when configured; fall back to default MSBuild resolution otherwise.
+      if [ -n "${NUGET_EFFECTIVE_SOURCE_URL:-}" ]; then
+        if [ "${NUGET_FORCE_COLD_RESTORE:-false}" = "true" ]; then
+          dotnet msbuild "$MSBUILD_RESTORE_TARGET" /t:Restore /p:RestorePackagesConfig=true /p:RestoreConfigFile="$NUGET_CONFIG_FILE" /p:RestoreNoCache=true $MSBUILD_RESTORE_OPTS
+        else
+          dotnet msbuild "$MSBUILD_RESTORE_TARGET" /t:Restore /p:RestorePackagesConfig=true /p:RestoreConfigFile="$NUGET_CONFIG_FILE" $MSBUILD_RESTORE_OPTS
+        fi
+      else
+        if [ "${NUGET_FORCE_COLD_RESTORE:-false}" = "true" ]; then
+          dotnet msbuild "$MSBUILD_RESTORE_TARGET" /t:Restore /p:RestorePackagesConfig=true /p:RestoreNoCache=true $MSBUILD_RESTORE_OPTS
+        else
+          dotnet msbuild "$MSBUILD_RESTORE_TARGET" /t:Restore /p:RestorePackagesConfig=true $MSBUILD_RESTORE_OPTS
+        fi
+      fi
+    - echo "Restore completed successfully"

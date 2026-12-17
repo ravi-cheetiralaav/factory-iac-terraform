@@ -1,0 +1,146 @@
+# ============================================================================
+# APPROVAL GATE TEMPLATE
+# ============================================================================
+# Purpose: Provide reusable human-approval gates that block pipeline promotion
+#          to staging and production until an authorised user clicks Play.
+#
+# ── How per-environment approval groups work ─────────────────────────────────
+#
+# OPTION A – GitLab Protected Environments (Premium/Ultimate, recommended)
+#   Configure in GitLab UI: Settings → CI/CD → Protected Environments.
+#   Set "Allowed to deploy" to a specific group per environment (staging/production).
+#   GitLab enforces group membership before allowing the manual job to be triggered.
+#   No script changes needed; the 'environment: name:' key in each job links them.
+#
+# OPTION B – API group-membership check (all tiers, script-enforced)
+#   Set APPROVAL_GROUP_STAGING and APPROVAL_GROUP_PRODUCTION variables (group path,
+#   e.g. "avn-rc-group/platform-leads"). The job script calls the GitLab API to
+#   verify the triggering user ($GITLAB_USER_LOGIN) is a member of that group before
+#   allowing the gate to pass. Requires a read_api token in APPROVAL_API_TOKEN.
+#
+# Usage – include this file in any workflow that requires a deployment gate:
+#   include:
+#     - project: 'gcp-official/devsecops-platform/cicd-templates'
+#       file: 'jobs/utilities/approvals.yml'
+#
+# Callers MUST declare their own 'needs:' to position the gate in the chain:
+#   approve:staging:
+#     needs:
+#       - job: jfrog-xray-container-scan
+#       - job: semgrep-sast
+#         optional: true
+#
+# Required stages in caller pipeline:
+#   - approve-staging     (or any stage name – set APPROVAL_STAGING_STAGE)
+#   - approve-production  (or any stage name – set APPROVAL_PRODUCTION_STAGE)
+#
+# Required CI/CD variables for Option B (Settings → CI/CD → Variables):
+#   APPROVAL_API_TOKEN          - Personal/project access token with read_api scope [masked]
+#   APPROVAL_GROUP_STAGING      - GitLab group path allowed to approve staging
+#                                 e.g. "avn-rc-group/staging-approvers"
+#   APPROVAL_GROUP_PRODUCTION   - GitLab group path allowed to approve production
+#                                 e.g. "avn-rc-group/release-managers"
+#
+# Optional CI/CD variables:
+#   APPROVAL_STAGING_STAGE      - Stage name for staging gate    (default: approve-staging)
+#   APPROVAL_PRODUCTION_STAGE   - Stage name for production gate (default: approve-production)
+#   APPROVAL_TIMEOUT            - Job timeout duration            (default: 1h)
+#   APPROVAL_PROTECTED_TAG_GLOB - Tag glob that triggers production gate (default: v*)
+#   APPROVAL_ENFORCE_GROUP      - Set "true" to enable Option B API check (default: false)
+#
+# Notes:
+# - Both jobs use allow_failure: false – the pipeline is BLOCKED until approved.
+# - interruptible: false prevents the gate from being cancelled mid-wait.
+# - When APPROVAL_ENFORCE_GROUP is false the gate is a pure manual gate (Option A).
+# ============================================================================
+
+variables:
+  APPROVAL_STAGING_STAGE:      "approve-staging"
+  APPROVAL_PRODUCTION_STAGE:   "approve-production"
+  APPROVAL_TIMEOUT:            "1h"
+  APPROVAL_PROTECTED_TAG_GLOB: "v*"
+  APPROVAL_ENFORCE_GROUP:      "false"
+  # Set these per-environment in GitLab CI/CD variable scopes (Option B).
+  APPROVAL_GROUP_STAGING:      ""
+  APPROVAL_GROUP_PRODUCTION:   ""
+
+# -- Shared base -----------------------------------------------------------
+
+.approval-gate-base:
+  image: alpine:latest
+  interruptible: false
+  allow_failure: false
+  timeout: $APPROVAL_TIMEOUT
+  before_script:
+    - apk add --no-cache curl jq --quiet
+  # No upstream 'needs' – callers declare their own dependency chain.
+
+# -- Group membership check (Option B) ------------------------------------
+# Calls the GitLab Members API and exits non-zero if the triggering user
+# is not an active member of the required group.
+
+.approval-check-group: &approval-check-group |
+  check_group_membership() {
+    local group_path="$1"
+    local encoded_group
+    # URL-encode the group path so forward slashes don't break the REST API endpoint.
+    encoded_group=$(printf '%s' "$group_path" | jq -sRr @uri)
+    local http_status
+    http_status=$(curl --silent --output /dev/null --write-out "%{http_code}" \
+      --header "PRIVATE-TOKEN: ${APPROVAL_API_TOKEN}" \
+      "${CI_API_V4_URL}/groups/${encoded_group}/members/all/${GITLAB_USER_ID}")
+    # HTTP 200 = user is an active member; 404 = not a member; any other code signals an API error.
+    if [ "$http_status" != "200" ]; then
+      echo "[APPROVAL] DENIED – '${GITLAB_USER_LOGIN}' is not a member of group '${group_path}'." >&2
+      exit 1
+    fi
+    echo "[APPROVAL] GRANTED – '${GITLAB_USER_LOGIN}' is a member of group '${group_path}'."
+  }
+
+# -- Staging approval gate -------------------------------------------------
+
+approve:staging:
+  extends: .approval-gate-base
+  stage: $APPROVAL_STAGING_STAGE
+  when: manual
+  # Protected Environment "staging" controls who can trigger this (Option A).
+  environment:
+    name: staging
+    action: prepare
+  script:
+    - *approval-check-group
+    - |
+      if [ "$APPROVAL_ENFORCE_GROUP" = "true" ]; then
+        [ -n "$APPROVAL_GROUP_STAGING" ] || { echo "[APPROVAL] APPROVAL_GROUP_STAGING is not set." >&2; exit 1; }
+        check_group_membership "$APPROVAL_GROUP_STAGING"
+      else
+        echo "[APPROVAL] Group enforcement disabled. Approval granted by ${GITLAB_USER_LOGIN}."
+      fi
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+      when: manual
+    - when: never
+
+# -- Production approval gate ----------------------------------------------
+
+approve:production:
+  extends: .approval-gate-base
+  stage: $APPROVAL_PRODUCTION_STAGE
+  when: manual
+  # Protected Environment "production" controls who can trigger this (Option A).
+  environment:
+    name: production
+    action: prepare
+  script:
+    - *approval-check-group
+    - |
+      if [ "$APPROVAL_ENFORCE_GROUP" = "true" ]; then
+        [ -n "$APPROVAL_GROUP_PRODUCTION" ] || { echo "[APPROVAL] APPROVAL_GROUP_PRODUCTION is not set." >&2; exit 1; }
+        check_group_membership "$APPROVAL_GROUP_PRODUCTION"
+      else
+        echo "[APPROVAL] Group enforcement disabled. Approval granted by ${GITLAB_USER_LOGIN}."
+      fi
+  rules:
+    - if: $CI_COMMIT_TAG =~ /^$APPROVAL_PROTECTED_TAG_GLOB/
+      when: manual
+    - when: never

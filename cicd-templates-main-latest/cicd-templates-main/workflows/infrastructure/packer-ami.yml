@@ -1,0 +1,123 @@
+# ============================================================================
+# PACKER AMI WORKFLOW
+# ============================================================================
+# Complete workflow for building cloud machine images (AMIs, VM templates, etc.)
+# using HashiCorp Packer.
+#
+# Pipeline stages:
+#   prepare   → packer init  (install plugins, warm cache)
+#   quality   → packer fmt   (format check)
+#              + checkov      (IaC security scan of Packer templates)
+#   validate  → packer validate
+#   build     → packer build  (runs on default branch & version tags only)
+#   publish   → jfrog-publish-artifact  (upload manifest + log to Artifactory)
+#
+# Usage – include in your project's .gitlab-ci.yml:
+#
+#   include:
+#     - project: 'gcp-official/devsecops-platform/cicd-templates'
+#       file: 'workflows/infrastructure/packer-ami.yml'
+#
+#   variables:
+#     PACKER_TEMPLATE_DIR: "packer"      # directory containing *.pkr.hcl
+#     PACKER_VAR_FILE: "packer/prod.pkrvars.hcl"
+#     JFROG_REPO: "packer-artifacts"
+#
+# Required CI/CD variables (masked, set at project/group level):
+#   AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY   (for AWS AMI builder)
+#   JFROG_URL / JFROG_USER / JFROG_TOKEN         (for artifact publishing)
+#
+# Optional per-workflow overrides (set in your root .gitlab-ci.yml variables):
+#   PACKER_IMAGE, PACKER_TEMPLATE_DIR, PACKER_VAR_FILE,
+#   PACKER_BUILD_OPTS, PACKER_ON_ERROR, PACKER_FORCE, PACKER_DEBUG
+# ============================================================================
+
+stages:
+  - prepare
+  - quality
+  - validate
+  - build
+  - publish
+
+include:
+  # Centralized image catalog
+  - project: 'gcp-official/devsecops-platform/cicd-templates'
+    file: 'jobs/utilities/images.yml'
+  # Packer job templates
+  - project: 'gcp-official/devsecops-platform/cicd-templates'
+    file: 'jobs/packer/variables.yml'
+  - project: 'gcp-official/devsecops-platform/cicd-templates'
+    file: 'jobs/packer/setup.yml'
+  - project: 'gcp-official/devsecops-platform/cicd-templates'
+    file: 'jobs/packer/init.yml'
+  - project: 'gcp-official/devsecops-platform/cicd-templates'
+    file: 'jobs/packer/fmt.yml'
+  - project: 'gcp-official/devsecops-platform/cicd-templates'
+    file: 'jobs/packer/validate.yml'
+  - project: 'gcp-official/devsecops-platform/cicd-templates'
+    file: 'jobs/packer/build.yml'
+  # Security scan
+  - project: 'gcp-official/devsecops-platform/cicd-templates'
+    file: 'jobs/security/checkov.yml'
+  # JFrog CLI + artifact publishing
+  - project: 'gcp-official/devsecops-platform/cicd-templates'
+    file: 'jobs/jfrog/jfrog-setup.yml'
+  - project: 'gcp-official/devsecops-platform/cicd-templates'
+    file: 'jobs/jfrog/variables.yml'
+  - project: 'gcp-official/devsecops-platform/cicd-templates'
+    file: 'jobs/jfrog/publish-artifact.yml'
+  # Semantic versioning
+  - project: 'gcp-official/devsecops-platform/cicd-templates'
+    file: 'jobs/utilities/semantic-version.yml'
+
+# ---------------------------------------------------------------------------
+# Job dependency wiring
+# ---------------------------------------------------------------------------
+
+# fmt and init run in parallel (both in stage quality/prepare respectively)
+fmt:packer:
+  needs: []
+
+init:packer:
+  needs: []
+
+# Checkov scans Packer HCL templates for misconfigurations
+security:checkov:
+  variables:
+    CHECKOV_TARGET_DIR: "$PACKER_ROOT"
+    CHECKOV_FRAMEWORK: "$PACKER_CHECKOV_FRAMEWORK"
+    CHECKOV_SOFT_FAIL: "$PACKER_CHECKOV_SOFT_FAIL"
+  needs: []
+  rules:
+    - if: $CI_COMMIT_BRANCH
+      exists:
+        - "**/*.pkr.hcl"
+
+# Validate waits for fmt, init, and checkov to all pass
+validate:packer:
+  needs:
+    - job: fmt:packer
+    - job: init:packer
+      artifacts: true
+    - job: security:checkov
+      optional: true
+
+# Build only on main branch or version tags
+build:packer:
+  needs:
+    - job: validate:packer
+    - job: semantic-version
+      artifacts: true
+      optional: true
+
+# Publish manifest and build log to JFrog after a successful build
+jfrog-publish-artifact:
+  needs:
+    - job: build:packer
+      artifacts: true
+  variables:
+    JFROG_ARTIFACT_GLOB: "$PACKER_ROOT/$PACKER_MANIFEST_FILE"
+    JFROG_TARGET_PATH: "$JFROG_REPO/$CI_PROJECT_NAME/$BUILD_VERSION/"
+  rules:
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+    - if: '$CI_COMMIT_TAG =~ /^v.*/'

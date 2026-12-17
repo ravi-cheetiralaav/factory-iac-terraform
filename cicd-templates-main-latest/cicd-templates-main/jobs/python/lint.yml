@@ -1,0 +1,67 @@
+# ============================================================================
+# LINT TEMPLATE - Python
+# ============================================================================
+# Purpose: Run Python linting checks using dependencies from install stage.
+#
+# Defaults can be overridden from root .gitlab-ci.yml or GitLab CI/CD variables:
+#   PYTHON_LINT_IMAGE          - Docker image for lint environment
+#   PYTHON_VENV_DIR            - Virtual environment directory
+#   PYTHON_LINT_CACHE_KEY      - Cache key for pip cache
+#   PYTHON_LINT_PATH           - Target path for linting
+#   PYTHON_LINT_STRICT         - true/false to fail if no known linter is present
+#
+# Notes:
+# - This job expects install:python artifacts to provide the virtual env.
+# - If no common linter exists in the venv, a syntax fallback check is run.
+# ============================================================================
+
+.lint-python-base:
+  stage: lint
+  image: $PYTHON_LINT_IMAGE
+  interruptible: true
+  retry:
+    max: 1
+    when:
+      - runner_system_failure
+      - stuck_or_timeout_failure
+  cache:
+    key: "$PYTHON_LINT_CACHE_KEY"
+    policy: pull
+    when: on_success
+    paths:
+      - .cache/pip/
+  before_script:
+    - set -euo pipefail
+    - command -v python >/dev/null
+    - |
+      if [ ! -f "$PYTHON_VENV_DIR/bin/activate" ]; then
+        echo "[ERROR] Virtual environment not found at $PYTHON_VENV_DIR. Ensure install:python ran successfully." >&2
+        exit 1
+      fi
+    - . "$PYTHON_VENV_DIR/bin/activate"
+
+lint:python:
+  extends: .lint-python-base
+  needs:
+    - job: install:python
+      artifacts: true
+  script:
+    - |
+      # Detect available linter in preference order: ruff (fastest) → flake8 → pylint → syntax-only fallback.
+      if command -v ruff >/dev/null 2>&1; then
+        echo "[INFO] Running ruff"
+        ruff check "$PYTHON_LINT_PATH"
+      elif command -v flake8 >/dev/null 2>&1; then
+        echo "[INFO] Running flake8"
+        flake8 "$PYTHON_LINT_PATH"
+      elif command -v pylint >/dev/null 2>&1; then
+        echo "[INFO] Running pylint"
+        pylint "$PYTHON_LINT_PATH"
+      else
+        if [ "${PYTHON_LINT_STRICT:-false}" = "true" ]; then
+          echo "[ERROR] No supported Python linter found in virtual environment (ruff/flake8/pylint)" >&2
+          exit 1
+        fi
+        echo "[WARN] No supported linter found; running syntax fallback check"
+        python -m compileall -q "$PYTHON_LINT_PATH"
+      fi

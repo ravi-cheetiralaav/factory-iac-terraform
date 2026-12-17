@@ -1,0 +1,36 @@
+# ============================================================================
+# JFROG SHARED DOCKER SETUP TEMPLATE
+# ============================================================================
+# Purpose: Reusable JFrog Docker registry login for host-Docker jobs.
+#
+# JF_DOCKER_REGISTRY is derived from JFROG_URL host, or JFROG_DOCKER_REGISTRY
+# when set explicitly (recommended: artifactory.local).
+# ============================================================================
+
+.jfrog-docker-auth-helpers:
+  after_script:
+    - |
+      if [ -n "${JF_DOCKER_REGISTRY:-}" ]; then
+        docker logout "$JF_DOCKER_REGISTRY" || true
+      fi
+
+.jfrog-docker-login-setup:
+  extends: .jfrog-docker-auth-helpers
+  before_script:
+    - |
+      set -euo pipefail
+      if [ -n "${JFROG_DOCKER_REGISTRY:-}" ]; then
+        JF_DOCKER_REGISTRY="$JFROG_DOCKER_REGISTRY"
+      else
+        JF_DOCKER_REGISTRY="${JFROG_URL#https://}"
+        JF_DOCKER_REGISTRY="${JF_DOCKER_REGISTRY#http://}"
+        JF_DOCKER_REGISTRY="${JF_DOCKER_REGISTRY%%/*}"
+      fi
+      export JF_DOCKER_REGISTRY
+      echo "[INFO] JF_DOCKER_REGISTRY=${JF_DOCKER_REGISTRY}"
+
+      if [ -n "${JFROG_URL:-}" ] && [ -n "${JFROG_USER:-}" ] && [ -n "${JFROG_TOKEN:-}" ] && [ -n "${JF_DOCKER_REGISTRY:-}" ]; then
+        echo "$JFROG_TOKEN" | docker login "$JF_DOCKER_REGISTRY" -u "$JFROG_USER" --password-stdin
+      else
+        echo "[WARN] Skipping JFrog Docker login because required variables are not fully set."
+      fi

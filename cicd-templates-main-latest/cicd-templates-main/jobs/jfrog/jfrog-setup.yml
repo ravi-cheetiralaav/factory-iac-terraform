@@ -1,0 +1,59 @@
+# ============================================================================
+# JFROG SHARED CLI SETUP TEMPLATE
+# ============================================================================
+# Purpose: Reusable JFrog CLI install/auth bootstrap for JFrog jobs.
+#
+# This hidden template is intended to be included before JFrog job templates
+# and extended by their base jobs.
+#
+# Optional variable:
+#   JFROG_ENFORCE_CONNECTIVITY - true/false. When true, fail the job if
+#                                `jf rt ping` cannot reach JFrog.
+# ============================================================================
+
+.jfrog-cli-setup:
+  before_script:
+    - |
+      set -euxo pipefail
+      if command -v apk >/dev/null 2>&1; then
+        apk add --no-cache curl bash coreutils
+      elif command -v apt-get >/dev/null 2>&1; then
+        apt-get update -qq
+        apt-get install -y -qq curl bash coreutils
+      else
+        echo "[ERROR] Unsupported package manager. Expected apk or apt-get." >&2
+        exit 1
+      fi
+    - curl -fL https://install-cli.jfrog.io | sh
+    - export PATH="$HOME/.jfrog/bin:$PATH"
+    - jf --version
+    - |
+      _ENFORCE_CONNECTIVITY="${JFROG_ENFORCE_CONNECTIVITY:-false}"
+
+      # Register JFrog server config; "artifactory" becomes the default server ID for all jf commands.
+      jf config add artifactory \
+        --url="$JFROG_URL" \
+        --user="$JFROG_USER" \
+        --access-token="$JFROG_TOKEN" \
+        --interactive=false
+      jf config use artifactory
+
+      # Test reachability without failing the step; hard failure only when JFROG_ENFORCE_CONNECTIVITY=true.
+      set +e
+      jf rt ping
+      _PING_EXIT=$?
+      set -e
+
+      if [ "$_PING_EXIT" -ne 0 ]; then
+        if [ "${_ENFORCE_CONNECTIVITY}" = "true" ]; then
+          echo "[ERROR] JFrog connectivity enforcement is enabled and 'jf rt ping' failed." >&2
+          exit 1
+        fi
+        echo "[WARN] 'jf rt ping' failed; continuing because JFROG_ENFORCE_CONNECTIVITY is not true."
+      else
+        echo "[INFO] JFrog connectivity check passed"
+      fi
+  after_script:
+    - |
+      export PATH="$HOME/.jfrog/bin:$PATH"
+      jf config remove artifactory --quiet 2>/dev/null || true

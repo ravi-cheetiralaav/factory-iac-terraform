@@ -1,0 +1,65 @@
+# ============================================================================
+# DOCKER SIGN TEMPLATE
+# ============================================================================
+# Purpose: Sign the pushed Docker image digest with cosign
+#
+# Defaults can be overridden from root .gitlab-ci.yml or GitLab CI/CD variables:
+#   DOCKER_SIGN_IMAGE        - Docker image used for sign job
+#   DOCKER_SIGN_DIND_SERVICE - Docker-in-Docker service image
+#   DOCKER_SIGN_TLS_CERTDIR  - Docker TLS cert directory for dind
+#
+# Notes:
+# - Expects docker-push to export JFROG_IMAGE_TAG via dotenv artifact.
+# - Requires JFROG_URL, JFROG_USER, JFROG_TOKEN, JFROG_DOCKER_REPO.
+# - Uses GitLab OIDC id_token for keyless signing with cosign.
+# ============================================================================
+
+variables:
+  # DOCKER_SIGN_IMAGE and DOCKER_SIGN_DIND_SERVICE are defined centrally
+  # in .gitlab-ci-templates/images.yml
+  DOCKER_SIGN_TLS_CERTDIR: "/certs"
+
+.docker-sign-base:
+  extends: .jfrog-docker-login-setup
+  stage: docker-sign
+  image: $DOCKER_SIGN_IMAGE
+  services:
+    - $DOCKER_SIGN_DIND_SERVICE
+  variables:
+    DOCKER_TLS_CERTDIR: "$DOCKER_SIGN_TLS_CERTDIR"
+    COSIGN_YES: "true"
+  id_tokens:
+    SIGSTORE_ID_TOKEN:
+      aud: sigstore
+  needs:
+    - job: docker-push
+      artifacts: true
+  script:
+    - apk add --no-cache cosign
+    - |
+      if [ -z "$JFROG_IMAGE_TAG" ]; then
+        echo "JFROG_IMAGE_TAG is empty. Ensure docker-push exported dotenv artifact."
+        exit 1
+      fi
+
+      echo ">>> Pulling image to resolve digest: $JFROG_IMAGE_TAG"
+      docker pull "$JFROG_IMAGE_TAG"
+
+      # cosign signs by immutable digest, not by tag, so the signature binds to exact image content.
+      IMAGE_DIGEST=$(docker inspect --format='{{index .RepoDigests 0}}' "$JFROG_IMAGE_TAG")
+      if [ -z "$IMAGE_DIGEST" ]; then
+        echo "Unable to resolve pushed image digest for $JFROG_IMAGE_TAG"
+        exit 1
+      fi
+
+      echo ">>> Signing image digest: $IMAGE_DIGEST"
+      # Export the GitLab OIDC token so cosign can perform keyless signing via Sigstore Fulcio.
+      export SIGSTORE_ID_TOKEN
+      cosign sign "$IMAGE_DIGEST"
+
+docker-sign:
+  extends: .docker-sign-base
+  rules:
+    - if: '$JFROG_URL && $JFROG_USER && $JFROG_TOKEN && $JFROG_DOCKER_REPO'
+      when: on_success
+    - when: never

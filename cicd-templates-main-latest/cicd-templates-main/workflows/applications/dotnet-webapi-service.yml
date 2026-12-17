@@ -1,0 +1,61 @@
+# ============================================================================
+# DOTNET WEBAPI WORKFLOW
+# ============================================================================
+# Complete workflow for .NET WebAPI services (restore/build/test/publish)
+#
+# Include this file in your project's .gitlab-ci.yml:
+#
+#   include:
+#     - project: 'gcp-official/devsecops-platform/cicd-templates'
+#       file: 'workflows/applications/dotnet-webapi.yml'
+#
+# This workflow is self-contained and includes all necessary job templates.
+# ============================================================================
+
+stages:
+  - restore
+  - build
+  - test
+  - sast-secret-scan
+  - publish
+  - provenance
+
+include:
+  - project: 'gcp-official/devsecops-platform/cicd-templates'
+    file: 'jobs/utilities/images.yml'
+  - project: 'gcp-official/devsecops-platform/cicd-templates'
+    file: 'jobs/jfrog/variables.yml'
+  - project: 'gcp-official/devsecops-platform/cicd-templates'
+    file: 'jobs/security/security-sast-secret.yml'
+  - project: 'gcp-official/devsecops-platform/cicd-templates'
+    file: 'jobs/dotnet/nuget-setup.yml'
+  - project: 'gcp-official/devsecops-platform/cicd-templates'
+    file: 'jobs/dotnet/dotnet-restore.yml'
+  - project: 'gcp-official/devsecops-platform/cicd-templates'
+    file: 'jobs/dotnet/dotnet-build.yml'
+  - project: 'gcp-official/devsecops-platform/cicd-templates'
+    file: 'jobs/dotnet/dotnet-test.yml'
+  - project: 'gcp-official/devsecops-platform/cicd-templates'
+    file: 'jobs/dotnet/dotnet-publish.yml'
+  - project: 'gcp-official/devsecops-platform/cicd-templates'
+    file: 'jobs/security/provenance.yml'
+  - project: 'gcp-official/devsecops-platform/cicd-templates'
+    file: 'jobs/jfrog/jfrog-setup.yml'
+  - project: 'gcp-official/devsecops-platform/cicd-templates'
+    file: 'jobs/jfrog/publish-artifact.yml'
+
+# Align shared provenance template with .NET workflow dependencies/artifacts.
+provenance:
+  needs:
+    - job: jfrog-publish-artifact
+  variables:
+    PROVENANCE_JAR_ARTIFACT: "publish/*.dll"
+
+# Publish .NET artifacts to JFrog after dotnet publish output is available.
+jfrog-publish-artifact:
+  needs:
+    - job: publish:dotnet
+      artifacts: true
+  variables:
+    JFROG_ARTIFACT_GLOB: "publish/**/*"
+

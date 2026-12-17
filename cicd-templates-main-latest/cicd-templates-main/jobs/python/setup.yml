@@ -1,0 +1,85 @@
+# ============================================================================
+# PYTHON SHARED SETUP TEMPLATE
+# ============================================================================
+# Purpose: Reusable Python `before_script` for Python jobs. Configures pip
+#          via a project-scoped pip.conf (registry URL) and .netrc (auth),
+#          keeping credentials out of the index URL and pip verbose output.
+#
+# This hidden template is intended to be included before Python job templates
+# and extended by install/test/publish base jobs.
+# ============================================================================
+
+.python-setup:
+  before_script:
+    - set -euo pipefail
+    - command -v python >/dev/null
+    - command -v pip >/dev/null
+    - python --version
+    - |
+      _ENFORCE_JFROG_ONLY="${PYTHON_ENFORCE_JFROG_ONLY:-false}"
+      _PIP_INDEX_URL="${PYTHON_PIP_INDEX_URL:-}"
+      _PYPI_REPO="${PYTHON_PYPI_REPO:-pypi-local-mirror}"
+
+      if [ -z "${_PIP_INDEX_URL}" ] && [ -n "${JFROG_URL:-}" ]; then
+        _PIP_INDEX_URL="${JFROG_URL%/}/artifactory/api/pypi/${_PYPI_REPO}"
+      fi
+
+      if [ -n "${_PIP_INDEX_URL}" ]; then
+        case "${_PIP_INDEX_URL}" in
+          */simple|*/simple/) ;;
+          # PEP 503 requires the /simple suffix; append it when not already present.
+          *) _PIP_INDEX_URL="${_PIP_INDEX_URL%/}/simple" ;;
+        esac
+      fi
+
+      if [ "${_ENFORCE_JFROG_ONLY}" = "true" ] && [ -z "${_PIP_INDEX_URL}" ]; then
+        echo "[ERROR] PYTHON_ENFORCE_JFROG_ONLY=true requires PYTHON_PIP_INDEX_URL or JFROG_URL" >&2
+        exit 1
+      fi
+
+      if [ -n "${_PIP_INDEX_URL}" ]; then
+        [ -n "${JFROG_TOKEN:-}" ] || {
+          echo "[ERROR] JFROG_TOKEN is required when using JFrog pip index" >&2
+          exit 1
+        }
+
+        _INDEX_HOST="$(printf '%s' "${_PIP_INDEX_URL}" | sed -E 's#^https?://([^/]+)/?.*$#\1#')"
+
+        # pip.conf sets the index-url without credentials; .netrc supplies them separately to keep them out of verbose logs.
+        mkdir -p "${CI_PROJECT_DIR:-$PWD}/.pip"
+        printf '[global]\nindex-url = %s\nextra-index-url =\ntrusted-host = %s\n' \
+          "${_PIP_INDEX_URL}" "${_INDEX_HOST}" > "${CI_PROJECT_DIR:-$PWD}/.pip/pip.conf"
+        export PIP_CONFIG_FILE="${CI_PROJECT_DIR:-$PWD}/.pip/pip.conf"
+
+        # Write .netrc so pip authenticates without embedding creds in the URL
+        printf 'machine %s\n  login %s\n  password %s\n' \
+          "${_INDEX_HOST}" "${JFROG_USER:-__token__}" "${JFROG_TOKEN}" > "${HOME}/.netrc"
+        chmod 600 "${HOME}/.netrc"
+
+        export PYTHON_EFFECTIVE_PIP_INDEX_URL="${_PIP_INDEX_URL}"
+        echo "[INFO] pip index configured for JFrog Artifactory via pip.conf + .netrc"
+        echo "[INFO] effective pip index: ${PYTHON_EFFECTIVE_PIP_INDEX_URL}"
+      else
+        export PYTHON_EFFECTIVE_PIP_INDEX_URL=""
+        echo "[WARN] No pip index configured; using default pip resolution"
+      fi
+
+      if [ "${_ENFORCE_JFROG_ONLY}" = "true" ]; then
+        _JFROG_HOST="$(printf '%s' "${JFROG_URL:-}" | sed -E 's#^https?://([^/]+)/?.*$#\1#')"
+        _INDEX_HOST="$(printf '%s' "${PYTHON_EFFECTIVE_PIP_INDEX_URL}" | sed -E 's#^https?://([^/]+)/?.*$#\1#')"
+
+        # Ensure pip resolves from the JFrog host, not an unrelated registry.
+        [ -n "${_JFROG_HOST}" ] || {
+          echo "[ERROR] JFrog-only enforcement failed: JFROG_URL host is missing" >&2
+          exit 1
+        }
+        [ -n "${_INDEX_HOST}" ] || {
+          echo "[ERROR] JFrog-only enforcement failed: pip index host is missing" >&2
+          exit 1
+        }
+        [ "${_JFROG_HOST}" = "${_INDEX_HOST}" ] || {
+          echo "[ERROR] JFrog-only enforcement failed: pip index host '${_INDEX_HOST}' does not match JFROG host '${_JFROG_HOST}'" >&2
+          exit 1
+        }
+        echo "[INFO] JFrog-only enforcement checks passed"
+      fi

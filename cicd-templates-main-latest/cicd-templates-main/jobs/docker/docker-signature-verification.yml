@@ -1,0 +1,72 @@
+# ============================================================================
+# DOCKER SIGNATURE VERIFICATION TEMPLATE
+# ============================================================================
+# Purpose: Pull signed image from JFrog and verify Cosign signature.
+#
+# Defaults can be overridden from root .gitlab-ci.yml or GitLab CI/CD variables:
+#   VERIFY_IMAGE               - Docker image for verification job
+#   VERIFY_DIND_SERVICE        - Docker-in-Docker service image
+#   VERIFY_DOCKER_TLS_CERTDIR  - Docker TLS cert directory for dind
+#   VERIFY_IMAGE_TAG           - Optional explicit image tag fallback when dotenv is not available
+#
+# Notes:
+# - Requires docker-push to export JFROG_IMAGE_TAG via dotenv artifact.
+# - Requires docker-sign and jfrog-release-bundle-signed jobs to complete.
+# ============================================================================
+
+variables:
+  # VERIFY_IMAGE and VERIFY_DIND_SERVICE are defined centrally
+  # in .gitlab-ci-templates/images.yml
+  VERIFY_DOCKER_TLS_CERTDIR: "/certs"
+  VERIFY_IMAGE_TAG: ""
+
+.verify-jfrog-image-signature-base:
+  extends: .jfrog-docker-login-setup
+  stage: verification
+  image: $VERIFY_IMAGE
+  services:
+    - $VERIFY_DIND_SERVICE
+  variables:
+    DOCKER_TLS_CERTDIR: "$VERIFY_DOCKER_TLS_CERTDIR"
+  rules:
+    - if: '$JFROG_URL && $JFROG_USER && $JFROG_TOKEN && $JFROG_DOCKER_REPO'
+      when: on_success
+    - when: never
+
+verify-jfrog-image-signature:
+  extends: .verify-jfrog-image-signature-base
+  needs:
+    - job: docker-push
+      artifacts: true
+    - job: docker-sign
+    - job: jfrog-release-bundle-signed
+  script:
+    - apk add --no-cache cosign
+    - |
+      RESOLVED_IMAGE_TAG="$JFROG_IMAGE_TAG"
+      if [ -z "$RESOLVED_IMAGE_TAG" ] && [ -n "$VERIFY_IMAGE_TAG" ]; then
+        RESOLVED_IMAGE_TAG="$VERIFY_IMAGE_TAG"
+        echo ">>> Using VERIFY_IMAGE_TAG fallback: $RESOLVED_IMAGE_TAG"
+      fi
+
+      if [ -z "$RESOLVED_IMAGE_TAG" ]; then
+        echo "Image tag is empty. Provide JFROG_IMAGE_TAG via dotenv from docker-push or set VERIFY_IMAGE_TAG explicitly."
+        exit 1
+      fi
+
+      echo ">>> Pulling image from registry: $RESOLVED_IMAGE_TAG"
+      docker pull "$RESOLVED_IMAGE_TAG"
+
+      # Resolve immutable digest; verifying by tag alone is unsafe because tags can be reassigned.
+      IMAGE_DIGEST=$(docker inspect --format='{{index .RepoDigests 0}}' "$RESOLVED_IMAGE_TAG")
+      if [ -z "$IMAGE_DIGEST" ]; then
+        echo "Unable to resolve pushed image digest for $RESOLVED_IMAGE_TAG"
+        exit 1
+      fi
+
+      echo ">>> Verifying Cosign signature for: $IMAGE_DIGEST"
+      # Confirm the signature in the Rekor transparency log was issued by this GitLab instance's OIDC provider.
+      cosign verify \
+        --certificate-oidc-issuer "$CI_SERVER_URL" \
+        --certificate-identity-regexp '.*' \
+        "$IMAGE_DIGEST"

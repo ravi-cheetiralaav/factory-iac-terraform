@@ -1,0 +1,116 @@
+# ============================================================================
+# ANSIBLE SHARED SETUP TEMPLATE
+# ============================================================================
+# Purpose: Reusable before_script / after_script bootstrap for all Ansible
+#          jobs.  Handles:
+#            1. SSH private key loading into ssh-agent
+#            2. Ansible Vault password sourcing (CI variable or HashiCorp Vault)
+#            3. Galaxy requirements installation (roles + collections)
+#               – optionally sourced from a JFrog Artifactory Galaxy mirror
+#
+# This template is hidden (name starts with dot) so it is never run directly.
+# Ansible job templates extend it via:
+#   extends: .ansible-setup
+#
+# Required CI/CD variables (masked):
+#   ANSIBLE_PRIVATE_KEY       - SSH private key PEM content for host connections
+#
+# Optional CI/CD variables:
+#   ANSIBLE_VAULT_ENABLED     - true/false (default false)
+#   ANSIBLE_VAULT_PASSWORD    - Raw vault password (masked CI variable)
+#   VAULT_SERVER_URL          - HashiCorp Vault URL for AppRole auth
+#   VAULT_ROLE_ID             - AppRole Role ID
+#   VAULT_SECRET_ID           - AppRole Secret ID (masked)
+#   JFROG_URL / ANSIBLE_GALAXY_REPO - JFrog Galaxy mirror coordinates
+# ============================================================================
+
+.ansible-setup:
+  before_script:
+    - |
+      set -euo pipefail
+      ansible --version
+      echo "[INFO] Ansible setup started."
+      if [ "${ANSIBLE_VAULT_ENABLED:-false}" != "true" ]; then
+        unset ANSIBLE_VAULT_PASSWORD_FILE
+      fi
+
+    # -- SSH agent & private key -----------------------------------------------
+    - |
+      if [ -n "${ANSIBLE_PRIVATE_KEY:-}" ]; then
+        if ! command -v ssh-agent >/dev/null 2>&1; then
+          echo "[ERROR] ssh-agent is required on the runner image when ANSIBLE_PRIVATE_KEY is set." >&2
+          exit 1
+        fi
+        eval "$(ssh-agent -s)"
+        mkdir -p ~/.ssh && chmod 700 ~/.ssh
+        printf '%s\n' "$ANSIBLE_PRIVATE_KEY" | tr -d '\r' > ~/.ssh/id_ansible
+        chmod 600 ~/.ssh/id_ansible
+        ssh-add ~/.ssh/id_ansible > /dev/null
+        # GitLab runs each script block in a new shell. Persist the agent socket
+        # so deploy/rollback can reuse it. ANSIBLE_SSH_AGENT is a socket path.
+        {
+          echo "export SSH_AUTH_SOCK=${SSH_AUTH_SOCK}"
+          echo "export SSH_AGENT_PID=${SSH_AGENT_PID}"
+          echo "export ANSIBLE_SSH_AGENT=${SSH_AUTH_SOCK}"
+          echo "export ANSIBLE_PRIVATE_KEY_FILE=${HOME}/.ssh/id_ansible"
+        } > "${HOME}/.ansible-ssh-env"
+        echo "[INFO] SSH private key loaded into agent."
+      else
+        echo "[INFO] ANSIBLE_PRIVATE_KEY not set (not needed for Packer provisioner lint/syntax)."
+      fi
+
+    # -- Vault password --------------------------------------------------------
+    - |
+      if [ "${ANSIBLE_VAULT_ENABLED:-false}" = "true" ]; then
+        if [ -n "${ANSIBLE_VAULT_PASSWORD:-}" ]; then
+          printf '%s' "$ANSIBLE_VAULT_PASSWORD" > "$ANSIBLE_VAULT_PASSWORD_FILE"
+          chmod 600 "$ANSIBLE_VAULT_PASSWORD_FILE"
+          echo "[INFO] Vault password written from CI variable."
+        elif [ -n "${VAULT_SERVER_URL:-}" ] && [ -n "${VAULT_ROLE_ID:-}" ] && [ -n "${VAULT_SECRET_ID:-}" ]; then
+          echo "[INFO] Authenticating to HashiCorp Vault via AppRole..."
+          _VAULT_TOKEN=$(curl -sfS --request POST \
+            "${VAULT_SERVER_URL}/v1/auth/approle/login" \
+            --data "{\"role_id\":\"${VAULT_ROLE_ID}\",\"secret_id\":\"${VAULT_SECRET_ID}\"}" \
+            | python3 -c "import sys,json; d=json.load(sys.stdin); print(d['auth']['client_token'])")
+          _VAULT_PASS=$(curl -sfS -H "X-Vault-Token: $_VAULT_TOKEN" \
+            "${VAULT_SERVER_URL}/v1/${ANSIBLE_VAULT_SECRET_PATH}" \
+            | python3 -c "import sys,json; d=json.load(sys.stdin); print(d['data']['data']['value'])")
+          printf '%s' "$_VAULT_PASS" > "$ANSIBLE_VAULT_PASSWORD_FILE"
+          chmod 600 "$ANSIBLE_VAULT_PASSWORD_FILE"
+          unset _VAULT_TOKEN _VAULT_PASS
+          echo "[INFO] Vault password retrieved from HashiCorp Vault."
+        else
+          echo "[ERROR] ANSIBLE_VAULT_ENABLED=true but no password source configured." >&2
+          echo "[ERROR] Provide ANSIBLE_VAULT_PASSWORD, or set VAULT_SERVER_URL + VAULT_ROLE_ID + VAULT_SECRET_ID." >&2
+          exit 1
+        fi
+      fi
+
+    # -- Galaxy requirements ---------------------------------------------------
+    - |
+      REQ_FILE="${ANSIBLE_REQUIREMENTS_FILE:-requirements.yml}"
+      if [ -f "$REQ_FILE" ]; then
+        GALAXY_SERVER_OPTS=""
+        if [ -n "${JFROG_URL:-}" ] && [ -n "${ANSIBLE_GALAXY_REPO:-}" ]; then
+          GALAXY_SERVER_OPTS="--server ${JFROG_URL}/artifactory/api/ansible/${ANSIBLE_GALAXY_REPO}"
+          echo "[INFO] Installing Galaxy requirements from JFrog: ${GALAXY_SERVER_OPTS}"
+          ansible-galaxy role install -r "$REQ_FILE" \
+            --roles-path "${ANSIBLE_ROLES_PATH:-$CI_PROJECT_DIR/roles}" \
+            $GALAXY_SERVER_OPTS || true
+          ansible-galaxy collection install -r "$REQ_FILE" \
+            --collections-path "${ANSIBLE_COLLECTIONS_PATH:-$CI_PROJECT_DIR/collections}" \
+            $GALAXY_SERVER_OPTS || true
+        else
+          echo "[INFO] Skipping Galaxy install (no JFROG_URL/ANSIBLE_GALAXY_REPO; air-gap)."
+        fi
+      else
+        echo "[INFO] No requirements file found at '$REQ_FILE'; skipping Galaxy install."
+      fi
+
+  after_script:
+    - |
+      # Securely remove vault password file if it was created
+      if [ -n "${ANSIBLE_VAULT_PASSWORD_FILE:-}" ] && [ -f "${ANSIBLE_VAULT_PASSWORD_FILE}" ]; then
+        rm -f "${ANSIBLE_VAULT_PASSWORD_FILE}"
+        echo "[INFO] Vault password file removed."
+      fi

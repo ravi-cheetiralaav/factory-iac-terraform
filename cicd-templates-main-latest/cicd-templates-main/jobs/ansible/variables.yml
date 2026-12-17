@@ -1,0 +1,71 @@
+# ============================================================================
+# ANSIBLE VARIABLES CATALOG
+# ============================================================================
+# Purpose: Centralize Ansible-related CI/CD variables in one include.
+#
+# Usage:
+#   include:
+#     - project: 'avn-rc-group/cicd-templates'
+#       file: 'gitlab-platform-templates/jobs/ansible/variables.yml'
+#
+# Notes:
+# - These defaults are safe and can be overridden from root .gitlab-ci.yml or
+#   GitLab CI/CD variables (project / group / instance level).
+# - Sensitive values (ANSIBLE_PRIVATE_KEY, ANSIBLE_VAULT_PASSWORD, vault creds)
+#   must be set as masked/protected CI/CD variables — never hard-code them here.
+# ============================================================================
+
+variables:
+  # -- Core Ansible defaults --------------------------------------------------
+  ANSIBLE_IMAGE: "artifactory.local.environment-gdc.com.au/btp-docker-local/devops-tools:5.0.0"
+  ANSIBLE_PLAYBOOK: "playbooks/site.yml"
+  ANSIBLE_INVENTORY: "inventory"
+  ANSIBLE_REQUIREMENTS_FILE: "requirements.yml"
+  ANSIBLE_ROLES_PATH: "$CI_PROJECT_DIR/roles"
+  ANSIBLE_COLLECTIONS_PATH: "$CI_PROJECT_DIR/collections"
+
+  # Execution options
+  ANSIBLE_USER: ""
+  ANSIBLE_BECOME: "false"
+  ANSIBLE_FORKS: "10"
+  ANSIBLE_LIMIT: ""             # Host pattern limit (e.g. "webservers", "!prod")
+  ANSIBLE_TAGS: ""              # Comma-separated tags to run
+  ANSIBLE_SKIP_TAGS: ""         # Comma-separated tags to skip
+  ANSIBLE_EXTRA_VARS: ""        # Extra vars string, e.g. "env=dev version=1.2"
+  ANSIBLE_VERBOSITY: ""         # "" | "-v" | "-vv" | "-vvv"
+  ANSIBLE_CHECK_MODE: "false"   # Dry-run check mode (true/false)
+  ANSIBLE_DIFF_MODE: "false"    # Show diffs for changed files (true/false)
+
+  # SSH
+  ANSIBLE_SSH_RETRIES: "3"
+  ANSIBLE_SSH_TIMEOUT: "30"
+  ANSIBLE_SSH_ARGS: "-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null"
+
+  # Output formatting. Do not set ANSIBLE_STDOUT_CALLBACK: an empty value
+  # makes Ansible 2.21 exit with "No stdout callback name provided."
+  ANSIBLE_CALLBACK_RESULT_FORMAT: "yaml"
+  ANSIBLE_FORCE_COLOR: "1"
+  ANSIBLE_HOST_KEY_CHECKING: "False"
+  ANSIBLE_NO_LOG: "false"
+
+  # Lint
+  ANSIBLE_LINT_OPTS: "--skip-list internal-error"
+  ANSIBLE_LINT_STRICT: "false"
+  ANSIBLE_LINT_PATH: "."
+
+  # Vault integration
+  ANSIBLE_VAULT_ENABLED: "false"
+  ANSIBLE_VAULT_PASSWORD_FILE: ""
+  ANSIBLE_VAULT_SECRET_PATH: "secret/data/ansible/vault_password"
+  VAULT_SERVER_URL: ""          # HashiCorp Vault server URL (optional)
+
+  # Galaxy / JFrog integration
+  ANSIBLE_GALAXY_REPO: "ansible-galaxy"
+
+  # Rollback
+  ANSIBLE_ROLLBACK_PLAYBOOK: "playbooks/rollback.yml"
+  ANSIBLE_ROLLBACK_EXTRA_VARS: ""
+
+  # Artifacts
+  ANSIBLE_LOG_FILE: "ansible-run.log"
+  ANSIBLE_DEPLOY_DOTENV: "ansible-deploy.env"

@@ -1,0 +1,27 @@
+# ============================================================================
+# INTAKE INGEST
+# ============================================================================
+# One runner: download from GDC object storage, validate, publish to quarantine.
+# Binaries stay on this pod (GitLab artifacts are results.json only).
+# ============================================================================
+
+intake:ingest:
+  extends:
+    - .intake-job-base
+    - .jfrog-cli-setup-offline
+  stage: ingest
+  needs:
+    - job: intake:prepare
+      artifacts: true
+  script:
+    - !reference [.intake-resolve-scripts, script]
+    - !reference [.crane-setup, script]
+    - !reference [.flux-setup-offline, script]
+    - export PATH="$HOME/.intake/bin:$HOME/.jfrog/bin:$PATH"
+    - bash "$INTAKE_SCRIPTS/download-s3.sh"
+    - bash "$INTAKE_SCRIPTS/validate.sh"
+    - bash "$INTAKE_SCRIPTS/publish-quarantine.sh"
+  rules:
+    - if: '$INGEST_SOURCE_URI && $INGEST_PACKAGE_TYPE'
+      when: on_success
+    - when: never

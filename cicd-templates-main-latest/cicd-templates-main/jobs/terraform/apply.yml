@@ -1,0 +1,78 @@
+# ============================================================================
+# TERRAFORM APPLY TEMPLATE
+# ============================================================================
+# Purpose: Apply a reviewed Terraform plan artifact.
+#
+# Defaults can be overridden from root .gitlab-ci.yml or GitLab CI/CD variables:
+#   TERRAFORM_IMAGE             - Docker image used for Terraform jobs (defined centrally in jobs/utilities/images.yml)
+#   TF_ROOT                     - Terraform working directory
+#   TERRAFORM_INIT_OPTS         - Additional terraform init options
+#   TERRAFORM_APPLY_OPTS        - Additional terraform apply options
+#   TERRAFORM_PLAN_FILE         - Plan artifact file to apply
+#   TERRAFORM_INIT_BACKEND      - Initialize backend (true/false)
+#   TERRAFORM_BACKEND_CONFIG_FILE - Optional backend config file path override
+#   TERRAFORM_CACHE_KEY         - Cache key for .terraform state/plugins
+#
+# Notes:
+# - Defaults to a manual action on default branch for safer production changes.
+# ============================================================================
+
+.terraform-apply-base:
+  extends: .terraform-job-base
+  stage: deploy
+  interruptible: false
+  needs:
+    - job: plan:terraform
+      artifacts: true
+  before_script:
+    - !reference [.terraform-providers, before_script]
+
+apply:terraform:
+  extends: .terraform-apply-base
+  script:
+    - |
+      if [ -n "${S3_ACCESS_KEY_ID:-}" ]; then
+        export AWS_ACCESS_KEY_ID="$S3_ACCESS_KEY_ID"
+        export AWS_SECRET_ACCESS_KEY="${S3_SECRET_ACCESS_KEY:-}"
+      fi
+      if [ -n "${S3_CA_FILE:-}" ]; then
+        export AWS_CA_BUNDLE="$S3_CA_FILE"
+      fi
+      export AWS_EC2_METADATA_DISABLED=true
+      if [ -n "${KUBECONFIG:-}" ]; then
+        export TF_VAR_kubeconfig_path="$KUBECONFIG"
+      fi
+      if [ -n "${KUBECONFIG_CONTEXT:-}" ]; then
+        export TF_VAR_kubeconfig_context="$KUBECONFIG_CONTEXT"
+      fi
+      if [ -z "${TF_VAR_environment:-}" ] && [ -n "${ENVIRONMENT:-}" ]; then
+        export TF_VAR_environment="$ENVIRONMENT"
+      fi
+      if [ -z "${ENVIRONMENT:-}" ]; then
+        echo "ERROR: ENVIRONMENT must be specified"
+        exit 1
+      fi
+      echo "Applying environment: $ENVIRONMENT"
+      if [ "$TERRAFORM_INIT_BACKEND" = "true" ]; then
+        BACKEND_CONFIG_FILE="${TERRAFORM_BACKEND_CONFIG_FILE:-environments/$ENVIRONMENT/backend.hcl}"
+        terraform -chdir="$TF_ROOT" init -reconfigure -backend-config="$BACKEND_CONFIG_FILE" $TERRAFORM_INIT_OPTS
+      else
+        terraform -chdir="$TF_ROOT" init -reconfigure -backend=false $TERRAFORM_INIT_OPTS
+      fi
+      find "$TF_ROOT/.terraform/providers" -type f -exec chmod a+x {} + 2>/dev/null || true
+    - |
+      # Prefer the release-named plan. Without RELEASE_NAME, this is the environment copy.
+      PLAN_SUFFIX="${RELEASE_NAME:-$ENVIRONMENT}"
+      if [ -f "$TF_ROOT/$TERRAFORM_PLAN_FILE-$PLAN_SUFFIX" ]; then
+        terraform -chdir="$TF_ROOT" apply $TERRAFORM_APPLY_OPTS "$TERRAFORM_PLAN_FILE-$PLAN_SUFFIX"
+      elif [ -f "$TF_ROOT/$TERRAFORM_PLAN_FILE" ]; then
+        terraform -chdir="$TF_ROOT" apply $TERRAFORM_APPLY_OPTS "$TERRAFORM_PLAN_FILE"
+      else
+        echo "Plan artifact not found; applying directly with provided options"
+        terraform -chdir="$TF_ROOT" apply $TERRAFORM_APPLY_OPTS
+      fi
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_COMMIT_REF_PROTECTED == "true"
+      when: manual
+    - when: never
+

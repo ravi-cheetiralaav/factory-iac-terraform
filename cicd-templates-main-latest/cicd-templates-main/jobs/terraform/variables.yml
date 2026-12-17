@@ -1,0 +1,39 @@
+# ============================================================================
+# TERRAFORM VARIABLES
+# ============================================================================
+
+variables:
+  TF_ROOT: "."
+  TERRAFORM_IMAGE: "australia-southeast1-docker.pkg.dev/dgip-gcpbl-devsecops-0/gitlab-runner/devops-tools:1.0.0"
+  TERRAFORM_CACHE_KEY: "$CI_COMMIT_REF_SLUG"
+
+  TERRAFORM_INIT_OPTS: "-input=false -no-color"
+  TERRAFORM_INIT_BACKEND: "true"
+  TERRAFORM_BACKEND_CONFIG_FILE: ""
+
+  TERRAFORM_PROVIDER_REPO: "tf-providers"
+  TERRAFORM_PROVIDER_PLATFORM: "linux_amd64"
+  TERRAFORM_PROVIDER_MIRROR_AUTH_ENABLED: "false"
+  TF_PROVIDERS: ""
+  TF_CLI_CONFIG_FILE: "/tmp/terraform.rc"
+
+  TERRAFORM_PLAN_OPTS: "-input=false -no-color"
+  TERRAFORM_PLAN_FILE: "tfplan"
+  TERRAFORM_PLAN_JSON: "tfplan.json"
+  TERRAFORM_USE_DETAILED_EXITCODE: "true"
+
+  TERRAFORM_APPLY_OPTS: "-input=false -auto-approve -no-color"
+
+  TERRAFORM_VALIDATE_INIT_BACKEND: "false"
+  TERRAFORM_VALIDATE_OPTS: "-no-color"
+
+  TERRAFORM_FMT_OPTS: "-check -diff"
+  TERRAFORM_FMT_RECURSIVE: "true"
+
+  TERRAFORM_DESTROY_OPTS: "-input=false -auto-approve -no-color"
+  TERRAFORM_ALLOW_DESTROY: "false"
+
+  CHECKOV_IMAGE: "australia-southeast1-docker.pkg.dev/dgip-gcpbl-devsecops-0/gitlab-runner/devops-tools:1.0.0"
+  CHECKOV_TARGET_DIR: "$TF_ROOT"
+  CHECKOV_DOWNLOAD_EXTERNAL_MODULES: "false"
+  CHECKOV_SOFT_FAIL: "true"

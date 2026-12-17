@@ -1,0 +1,58 @@
+# ============================================================================
+# DOCKER PUSH TEMPLATE
+# ============================================================================
+# Purpose: Load a Docker image artifact and push it to JFrog (docker-trusted-local).
+#
+# Requires: JFROG_URL, JFROG_USER, JFROG_TOKEN, JFROG_DOCKER_REPO
+# Optional: DOCKER_IMAGE_NAME (default $CI_PROJECT_NAME), DOCKER_PUSH_TAG, DOCKER_PUSH_ARTIFACT, BUILD_VERSION
+#
+# Notes:
+# - Host Docker on tags docker + linux. No DinD.
+# - Expects docker-build artifact DOCKER_PUSH_ARTIFACT.
+# ============================================================================
+
+variables:
+  DOCKER_PUSH_TAG: "$IMAGE_TAG"
+  DOCKER_PUSH_ARTIFACT: "image.tar.gz"
+  DOCKER_PUSH_DOTENV: "jfrog-docker.env"
+
+.docker-push-base:
+  extends:
+    - .docker-host-runner
+    - .jfrog-docker-login-setup
+  stage: docker-push
+  script:
+    - |
+      set -euo pipefail
+      export DOCKER_BUILDKIT="${DOCKER_BUILDKIT:-0}"
+      echo ">>> docker load < ${DOCKER_PUSH_ARTIFACT}"
+      docker load < "$DOCKER_PUSH_ARTIFACT"
+
+      if [ -z "${JFROG_URL:-}" ] || [ -z "${JFROG_USER:-}" ] || [ -z "${JFROG_TOKEN:-}" ] || [ -z "${JFROG_DOCKER_REPO:-}" ]; then
+        echo "JFrog Docker push failed (required: JFROG_URL, JFROG_USER, JFROG_TOKEN, JFROG_DOCKER_REPO)."
+        echo "JFROG_IMAGE_TAG=" > "$DOCKER_PUSH_DOTENV"
+        exit 1
+      fi
+
+      IMAGE_NAME="${DOCKER_IMAGE_NAME:-$CI_PROJECT_NAME}"
+      LOCAL_TAG="${IMAGE_NAME}:${BUILD_VERSION}"
+      JFROG_IMAGE_TAG="${JF_DOCKER_REGISTRY}/${JFROG_DOCKER_REPO}/${IMAGE_NAME}:${BUILD_VERSION}"
+      echo ">>> docker tag ${LOCAL_TAG} -> ${JFROG_IMAGE_TAG}"
+      docker tag "$LOCAL_TAG" "$JFROG_IMAGE_TAG"
+      echo ">>> docker push ${JFROG_IMAGE_TAG}"
+      docker push "$JFROG_IMAGE_TAG"
+      echo "JFROG_IMAGE_TAG=${JFROG_IMAGE_TAG}" > "$DOCKER_PUSH_DOTENV"
+  artifacts:
+    reports:
+      dotenv: $DOCKER_PUSH_DOTENV
+
+docker-push:
+  extends: .docker-push-base
+  needs:
+    - job: docker-build
+      artifacts: true
+  rules:
+    - if: $CI_COMMIT_BRANCH
+      exists:
+        - $DOCKER_BUILD_DOCKERFILE
+        - Dockerfile

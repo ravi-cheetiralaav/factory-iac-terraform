@@ -21,9 +21,15 @@ locals {
     trimsuffix(file, ".yaml") => yamldecode(file("${path.module}/../../catalog/gitlab/member-groups/${file}"))
   }
 
-  projects = {
+  project_specs = {
     for file in local.project_files :
     trimsuffix(file, ".yaml") => yamldecode(file("${path.module}/../../catalog/gitlab/projects/${file}"))
+  }
+
+  projects = {
+    for key, spec in local.project_specs : key => merge({
+      visibility_level = try(local.groups[spec.group].default_project_visibility, "private")
+    }, spec)
   }
 
   users = {

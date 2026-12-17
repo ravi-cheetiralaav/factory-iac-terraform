@@ -1,0 +1,167 @@
+# ============================================================================
+# ANSIBLE LINT TEMPLATE
+# ============================================================================
+# Purpose: Run ansible-lint to enforce coding standards, best practices, and
+#          security controls across Ansible playbooks, roles, and tasks.
+#
+# Defaults can be overridden from root .gitlab-ci.yml or GitLab CI/CD variables:
+#   ANSIBLE_IMAGE        - Docker image (must include ansible-lint ≥ 6.x)
+#   ANSIBLE_LINT_OPTS    - ansible-lint CLI options (default: --profile=production)
+#   ANSIBLE_LINT_STRICT  - Exit non-zero on any warning (true/false)
+#   ANSIBLE_LINT_PATH    - Path to lint (default: ".")
+#   ANSIBLE_PLAYBOOK     - Entrypoint playbook checked by lint
+# ============================================================================
+
+.ansible-lint-base:
+  stage: quality
+  image:
+    name: $ANSIBLE_IMAGE
+    entrypoint: [""]
+  tags:
+    - k8s-runner
+    - linux
+  extends: .ansible-setup
+  interruptible: true
+  retry:
+    max: 1
+    when:
+      - runner_system_failure
+      - stuck_or_timeout_failure
+
+  #before_script:
+  #  - !reference [.ansible-setup, before_script]
+
+  artifacts:
+    name: "ansible-lint-$CI_COMMIT_SHORT_SHA"
+    when: always
+    expire_in: 1 week
+    paths:
+      - ansible-lint-report.json
+      - ansible-lint-junit.xml
+    reports:
+      junit: ansible-lint-junit.xml
+
+lint:ansible:
+  extends: .ansible-lint-base
+
+  script:
+    - |
+      set -euo pipefail
+      echo "[INFO] lint-from-lintyml"
+      echo "[INFO] image=${ANSIBLE_IMAGE}"
+      ansible --version | head -n 2
+      export PIP_NO_INDEX=1
+      LINT_BIN=""
+      for candidate in /opt/venv/bin/ansible-lint /usr/local/bin/ansible-lint /usr/bin/ansible-lint; do
+        if [ -x "${candidate}" ]; then
+          LINT_BIN="${candidate}"
+          break
+        fi
+      done
+      if [ -z "${LINT_BIN}" ] && command -v ansible-lint >/dev/null 2>&1; then
+        LINT_BIN="$(command -v ansible-lint)"
+      fi
+      if [ -z "${LINT_BIN}" ]; then
+        echo "[ERROR] ansible-lint binary not found. This job does not pip install." >&2
+        echo "[ERROR] PATH=${PATH}" >&2
+        ls -1 /opt/venv/bin /usr/local/bin /usr/bin 2>/dev/null | grep -E 'ansible|lint' || true
+        exit 1
+      fi
+      echo "[INFO] Using ${LINT_BIN}"
+      "${LINT_BIN}" --version
+
+      STRICT_OPT=""
+      [ "${ANSIBLE_LINT_STRICT:-false}" = "true" ] && STRICT_OPT="-W error"
+
+      echo "[INFO] Running ansible-lint ${ANSIBLE_LINT_OPTS:-} ${STRICT_OPT} ${ANSIBLE_LINT_PATH:-.}"
+
+      set +e
+      "${LINT_BIN}" \
+        -f json \
+        --offline \
+        --exclude "*.md" \
+        ${ANSIBLE_LINT_OPTS:-} \
+        ${STRICT_OPT} \
+        "${ANSIBLE_LINT_PATH:-.}" \
+        > ansible-lint-report.json
+      LINT_RC=$?
+      set -e
+
+      # Convert JSON lint report to JUnit XML for GitLab test widget
+      python3 - <<'PYEOF'
+      import json
+      from xml.sax.saxutils import escape
+
+      violations = []
+
+      try:
+          with open("ansible-lint-report.json") as f:
+              data = json.load(f)
+
+          violations = (
+              data if isinstance(data, list)
+              else data.get("violations", [])
+          )
+          for v in violations:
+              rule = v.get("rule")
+              rule_id = rule.get("id") if isinstance(rule, dict) else rule
+              print("[LINT]", v.get("filename") or v.get("path"), ":", rule_id, ":", v.get("message") or v.get("description"))
+
+          cases = ""
+
+          for v in violations:
+              rule = (
+                  v.get("rule", {}).get("id", "unknown")
+                  if isinstance(v.get("rule"), dict)
+                  else str(v.get("rule", "unknown"))
+              )
+
+              fname = v.get("filename", "unknown")
+              lineno = v.get("linenumber", 0)
+
+              msg = escape(
+                  str(v.get("message", v.get("description", ""))),
+                  {'"': "&quot;"}
+              )
+
+              cases += (
+                  f'  <testcase classname="{fname}" '
+                  f'name="{rule} (line {lineno})">\n'
+              )
+              cases += f'    <failure message="{msg}"/>\n'
+              cases += '  </testcase>\n'
+
+          total = len(violations)
+          failures = total
+
+          xml = (
+              '<?xml version="1.0" encoding="UTF-8"?>\n'
+              f'<testsuite name="ansible-lint" '
+              f'tests="{total}" failures="{failures}" errors="0">\n'
+              f'{cases}'
+              '</testsuite>\n'
+          )
+
+      except Exception as e:
+          xml = (
+              '<?xml version="1.0" encoding="UTF-8"?>\n'
+              '<testsuite name="ansible-lint" tests="1" failures="1" errors="0">\n'
+              f'  <testcase name="report-parse-error">'
+              f'<failure message="{escape(str(e))}"/>'
+              f'</testcase>\n'
+              '</testsuite>\n'
+          )
+
+      with open("ansible-lint-junit.xml", "w") as f:
+          f.write(xml)
+
+      print(f"[INFO] JUnit report written: {len(violations)} findings.")
+      PYEOF
+
+      exit $LINT_RC
+
+  rules:
+    - if: '$CI_COMMIT_BRANCH'
+      exists:
+        - "**/*.yml"
+        - "**/*.yaml"

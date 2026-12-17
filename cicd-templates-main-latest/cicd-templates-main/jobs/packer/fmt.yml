@@ -1,0 +1,29 @@
+# ============================================================================
+# PACKER FORMAT
+# ============================================================================
+
+.packer-fmt-base:
+  extends: .packer-job-base
+  stage: quality
+  before_script:
+    - set -euo pipefail
+    - packer version
+    - test -d "$PACKER_TEMPLATE_DIR" || { echo "[ERROR] PACKER_TEMPLATE_DIR='$PACKER_TEMPLATE_DIR' not found."; exit 1; }
+
+fmt:packer:
+  extends: .packer-fmt-base
+  script:
+    - cd "$PACKER_TEMPLATE_DIR"
+    - |
+      if [ "$PACKER_FMT_RECURSIVE" = "true" ]; then
+        echo "[INFO] Running: packer fmt -recursive $PACKER_FMT_OPTS ."
+        packer fmt -recursive $PACKER_FMT_OPTS .
+      else
+        echo "[INFO] Running: packer fmt $PACKER_FMT_OPTS ."
+        packer fmt $PACKER_FMT_OPTS .
+      fi
+  rules:
+    - if: $CI_COMMIT_BRANCH
+      exists:
+        - "**/*.pkr.hcl"
+        - "**/*.pkrvars.hcl"

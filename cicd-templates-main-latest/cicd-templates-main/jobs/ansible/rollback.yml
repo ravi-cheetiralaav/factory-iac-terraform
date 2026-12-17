@@ -1,0 +1,158 @@
+# ============================================================================
+# ANSIBLE ROLLBACK TEMPLATE
+# ============================================================================
+# Purpose: Execute a dedicated rollback playbook to revert a failed or
+#          unwanted deployment. The job is always manual, never auto-triggered,
+#          and runs only after a deploy job has completed (successfully or not).
+#
+# Convention: Create a rollback.yml playbook in your repository that reverts
+#             the changes made by your main deployment playbook.
+#
+# Defaults can be overridden from root .gitlab-ci.yml or GitLab CI/CD variables:
+#   ANSIBLE_IMAGE
+#   ANSIBLE_ROLLBACK_PLAYBOOK
+#   ANSIBLE_ROLLBACK_EXTRA_VARS
+#   ANSIBLE_INVENTORY
+#   ANSIBLE_USER
+#   ANSIBLE_BECOME
+#   ANSIBLE_LIMIT
+#   ANSIBLE_VAULT_ENABLED
+#   ANSIBLE_VAULT_PASSWORD_FILE
+#   ANSIBLE_VERBOSITY
+#   ANSIBLE_LOG_FILE
+# ============================================================================
+
+.ansible-rollback-base:
+  stage: rollback
+  image:
+    name: $ANSIBLE_IMAGE
+    entrypoint: [""]
+  tags:
+    - k8s-runner
+    - linux
+  extends: .ansible-setup
+  interruptible: false
+  timeout: 1h
+  retry:
+    max: 0
+    when:
+      - runner_system_failure
+  #before_script:
+    #- !reference [.ansible-setup, before_script]
+
+rollback:ansible:
+  extends: .ansible-rollback-base
+  environment:
+    name: $ENVIRONMENT
+    action: start
+
+  when: manual
+  allow_failure: false
+
+  script:
+    - |
+      set -euo pipefail
+
+      # Job-level ANSIBLE_ROLLBACK_PLAYBOOK: "${ANSIBLE_ROLLBACK_PLAYBOOK:-...}"
+      # is empty in GitLab (self-reference). Use the inherited value, bash default only.
+      ROLLBACK_PLAYBOOK="${ANSIBLE_ROLLBACK_PLAYBOOK:-playbooks/rollback.yml}"
+      ROLLBACK_LOG="rollback-${ANSIBLE_LOG_FILE:-ansible-run.log}"
+
+      KEY_OPTS=""
+      if [ -f "${HOME}/.ansible-ssh-env" ]; then
+        # shellcheck disable=SC1091
+        . "${HOME}/.ansible-ssh-env"
+      fi
+      if [ -n "${SSH_AUTH_SOCK:-}" ]; then
+        export ANSIBLE_SSH_AGENT="${SSH_AUTH_SOCK}"
+      fi
+      if [ -f "${HOME}/.ssh/id_ansible" ]; then
+        KEY_OPTS="--private-key ${HOME}/.ssh/id_ansible"
+      fi
+
+      echo "[WARN] ====================================================="
+      echo "[WARN] ROLLBACK INITIATED for environment: ${ENVIRONMENT:-unknown}"
+      echo "[WARN] Playbook: ${ROLLBACK_PLAYBOOK}"
+      echo "[WARN] Commit:   ${CI_COMMIT_SHA}"
+      echo "[WARN] ====================================================="
+
+      # Verify rollback playbook exists
+      if [ ! -f "${ROLLBACK_PLAYBOOK}" ]; then
+        echo "[ERROR] Rollback playbook not found: ${ROLLBACK_PLAYBOOK}" >&2
+        exit 1
+      fi
+
+      # --- Vault flag -------------------------------------------------------
+      VAULT_OPTS=""
+      if [ "${ANSIBLE_VAULT_ENABLED:-false}" = "true" ] && \
+         [ -f "${ANSIBLE_VAULT_PASSWORD_FILE:-}" ]; then
+        VAULT_OPTS="--vault-password-file ${ANSIBLE_VAULT_PASSWORD_FILE}"
+      fi
+
+      # --- SSH user ---------------------------------------------------------
+      USER_OPTS=""
+      [ -n "${ANSIBLE_USER:-}" ] && USER_OPTS="--user ${ANSIBLE_USER}"
+
+      # --- Privilege escalation ---------------------------------------------
+      BECOME_OPTS=""
+      [ "${ANSIBLE_BECOME:-false}" = "true" ] && BECOME_OPTS="--become"
+
+      # --- Host limit -------------------------------------------------------
+      LIMIT_OPTS=""
+      [ -n "${ANSIBLE_LIMIT:-}" ] && LIMIT_OPTS="--limit ${ANSIBLE_LIMIT}"
+
+      # --- Extra vars -------------------------------------------------------
+      ROLLBACK_VARS="pipeline_id=${CI_PIPELINE_ID} commit_sha=${CI_COMMIT_SHORT_SHA} deploy_env=${ENVIRONMENT:-unknown} rollback=true"
+
+      EXTRA_VARS_OPTS=""
+      [ -n "${ANSIBLE_ROLLBACK_EXTRA_VARS:-}" ] && \
+        EXTRA_VARS_OPTS="--extra-vars ${ANSIBLE_ROLLBACK_EXTRA_VARS}"
+
+      # --- Execute rollback playbook ---------------------------------------
+      if [ "${ANSIBLE_STDOUT_CALLBACK:-}" = "yaml" ] || [ -z "${ANSIBLE_STDOUT_CALLBACK:-}" ]; then
+        unset ANSIBLE_STDOUT_CALLBACK
+      fi
+
+      set +e
+      ANSIBLE_FORCE_COLOR="${ANSIBLE_FORCE_COLOR:-1}" \
+      ANSIBLE_HOST_KEY_CHECKING="${ANSIBLE_HOST_KEY_CHECKING:-False}" \
+      ANSIBLE_SSH_RETRIES="${ANSIBLE_SSH_RETRIES:-3}" \
+      ansible-playbook \
+        --inventory "${ANSIBLE_INVENTORY}" \
+        --forks "${ANSIBLE_FORKS:-10}" \
+        ${KEY_OPTS} \
+        ${USER_OPTS} \
+        ${BECOME_OPTS} \
+        ${LIMIT_OPTS} \
+        ${VAULT_OPTS} \
+        --extra-vars "${ROLLBACK_VARS}" \
+        ${EXTRA_VARS_OPTS} \
+        ${ANSIBLE_VERBOSITY:-} \
+        "${ROLLBACK_PLAYBOOK}" \
+        2>&1 | tee "${ROLLBACK_LOG}"
+
+      ROLLBACK_RC=${PIPESTATUS[0]}
+      set -e
+
+      if [ "${ROLLBACK_RC}" -ne 0 ]; then
+        echo "[ERROR] Rollback playbook exited with code ${ROLLBACK_RC}." >&2
+        exit "${ROLLBACK_RC}"
+      fi
+
+      echo "[INFO] Rollback completed successfully."
+
+  artifacts:
+    name: "ansible-rollback-$CI_COMMIT_SHORT_SHA"
+    when: always
+    expire_in: 1 week
+    paths:
+      - rollback-$ANSIBLE_LOG_FILE
+
+  rules:
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+      when: manual
+
+    - if: '$CI_COMMIT_TAG =~ /^v.*/'
+      when: manual
+
+    - when: never

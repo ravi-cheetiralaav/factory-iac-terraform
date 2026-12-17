@@ -1,0 +1,102 @@
+# ============================================================================
+# JFROG ARTIFACT PUBLISH TEMPLATE
+# ============================================================================
+# Purpose: Upload build artifacts to JFrog Artifactory and optionally publish
+#          JFrog build-info for traceability.
+#
+# Required CI/CD variables:
+#   JFROG_URL       - https://yourcompany.jfrog.io
+#   JFROG_USER      - Artifactory service account username
+#   JFROG_TOKEN     - Artifactory access token / identity token
+#   JFROG_REPO      - Target Artifactory repository key (required when
+#                     JFROG_TARGET_PATH is not set)
+#
+# Optional variables:
+#   JFROG_ARTIFACT_GLOB       - Artifact glob to upload (default: target/*.jar)
+#   JFROG_TARGET_PATH         - Destination path in repo. If empty, defaults to
+#                               $JFROG_REPO/$CI_PROJECT_NAME/$BUILD_VERSION/
+#   JFROG_PROJECT_KEY         - JFrog project key for project-scoped build-info
+#   JFROG_PUBLISH_FLAT        - true/false upload flattening (default: true)
+#   JFROG_PUBLISH_BUILD_INFO  - true/false publish build-info (default: true)
+#   JFROG_PUBLISH_DOTENV      - Dotenv artifact output file
+#
+# Notes:
+# - Caller should define upstream `needs:` based on their build/test jobs.
+# - Include jobs/utilities/images.yml so JFROG_SCAN_IMAGE is available.
+# - This template is stack-agnostic; set JFROG_ARTIFACT_GLOB per workflow
+#   (for example: target/*.jar, publish/**/*, dist/**/*, build/**/*).
+# ============================================================================
+
+variables:
+  JFROG_ARTIFACT_GLOB: "target/*.jar"
+  JFROG_TARGET_PATH: ""
+  JFROG_PUBLISH_FLAT: "true"
+  JFROG_PUBLISH_BUILD_INFO: "true"
+  JFROG_PUBLISH_DOTENV: "jfrog-artifact.env"
+  JFROG_ENFORCE_CONNECTIVITY: "false"
+
+.jfrog-publish-artifact-base:
+  extends: .jfrog-cli-setup-offline
+  stage: publish
+  image: $JFROG_SCAN_IMAGE
+  artifacts:
+    reports:
+      dotenv: $JFROG_PUBLISH_DOTENV
+
+jfrog-publish-artifact:
+  extends: .jfrog-publish-artifact-base
+  rules:
+    - if: '$CI_COMMIT_REF_PROTECTED == "true" && $JFROG_URL && $JFROG_USER && $JFROG_TOKEN && ($JFROG_REPO || $JFROG_TARGET_PATH)'
+      when: on_success
+    - when: never
+  script:
+    - export PATH="$HOME/.jfrog/bin:$PATH"
+    - |
+      BUILD_NUMBER="${BUILD_VERSION:-$CI_PIPELINE_ID}"
+      : > "$JFROG_PUBLISH_DOTENV"
+      # Prefer explicit JFROG_TARGET_PATH; auto-build from repo+project+version when not set.
+      TARGET_PATH="$JFROG_TARGET_PATH"
+
+      if [ -z "$TARGET_PATH" ] && [ -n "$JFROG_REPO" ]; then
+        TARGET_PATH="$JFROG_REPO/$CI_PROJECT_NAME/$BUILD_NUMBER/"
+      fi
+
+      if [ -z "$TARGET_PATH" ]; then
+        echo "Set JFROG_TARGET_PATH or JFROG_REPO to resolve an upload destination."
+        echo "JFROG_ARTIFACT_PATH=" > "$JFROG_PUBLISH_DOTENV"
+        exit 1
+      fi
+
+      if [ "${JFROG_SKIP_MISSING_ARTIFACT:-false}" = "true" ] && [ ! -e "$JFROG_ARTIFACT_GLOB" ]; then
+        echo "[INFO] No file at ${JFROG_ARTIFACT_GLOB}. Skip publish."
+        echo "JFROG_ARTIFACT_PATH=" > "$JFROG_PUBLISH_DOTENV"
+        exit 0
+      fi
+
+      echo ">>> Uploading artifact(s): $JFROG_ARTIFACT_GLOB"
+      echo ">>> Target path: $TARGET_PATH"
+
+      if ! jf rt upload \
+        "$JFROG_ARTIFACT_GLOB" \
+        "$TARGET_PATH" \
+        --flat="$JFROG_PUBLISH_FLAT" \
+        --build-name="$CI_PROJECT_NAME" \
+        --build-number="$BUILD_NUMBER"; then
+        echo "Upload failed or no artifacts matched '$JFROG_ARTIFACT_GLOB'."
+        echo "JFROG_ARTIFACT_PATH=" > "$JFROG_PUBLISH_DOTENV"
+        exit 1
+      fi
+
+      if [ "$JFROG_PUBLISH_BUILD_INFO" = "true" ]; then
+        # Build-info links the artifact to its commit, environment, and pipeline for traceability in Artifactory.
+        echo ">>> Publishing build-info"
+        BUILD_PROJECT_ARGS=""
+        BUILD_URL="${CI_PIPELINE_URL:-$CI_JOB_URL}"
+        [ -n "${JFROG_PROJECT_KEY:-}" ] && BUILD_PROJECT_ARGS="--project=$JFROG_PROJECT_KEY"
+
+        jf rt build-collect-env "$CI_PROJECT_NAME" "$BUILD_NUMBER" $BUILD_PROJECT_ARGS
+        jf rt build-add-git     "$CI_PROJECT_NAME" "$BUILD_NUMBER" $BUILD_PROJECT_ARGS
+        jf rt build-publish     "$CI_PROJECT_NAME" "$BUILD_NUMBER" $BUILD_PROJECT_ARGS --build-url="$BUILD_URL"
+      fi
+
+      echo "JFROG_ARTIFACT_PATH=$TARGET_PATH" > "$JFROG_PUBLISH_DOTENV"

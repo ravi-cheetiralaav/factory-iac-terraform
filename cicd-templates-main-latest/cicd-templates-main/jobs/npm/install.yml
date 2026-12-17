@@ -1,0 +1,49 @@
+# ============================================================================
+# INSTALL TEMPLATE - NPM
+# ============================================================================
+# Purpose: Install Node.js dependencies using npm (or yarn if project prefers).
+#
+# Defaults can be overridden from root .gitlab-ci.yml or GitLab CI/CD variables:
+#   NPM_INSTALL_IMAGE            - Docker image for install environment
+#   NPM_INSTALL_COMMAND          - Command used to install dependencies
+#   NPM_INSTALL_CACHE_KEY        - Cache key for node_modules
+#   NPM_NODE_MODULES_CACHE_PATH  - Path to cache
+#   NPM_ENFORCE_JFROG_ONLY       - true/false to force Artifactory-only use
+#   NPM_REGISTRY_REPO            - JFrog repository name when deriving registry URL
+#
+# Required for JFrog-authenticated installs:
+#   JFROG_TOKEN, JFROG_URL
+# ============================================================================
+
+.install-npm-base:
+  extends: .node-setup
+  stage: install
+  image: $NPM_INSTALL_IMAGE
+  interruptible: true
+  retry:
+    max: 1
+    when:
+      - runner_system_failure
+      - stuck_or_timeout_failure
+  cache:
+    key: "$NPM_INSTALL_CACHE_KEY"
+    policy: pull-push
+    when: on_success
+    paths:
+      - $NPM_NODE_MODULES_CACHE_PATH
+
+install:npm:
+  extends: .install-npm-base
+  script:
+    - |
+      if [ ! -f "package.json" ]; then
+        echo "[ERROR] package.json not found" >&2
+        exit 1
+      fi
+    - $NPM_INSTALL_COMMAND
+  artifacts:
+    when: on_success
+    paths:
+      - $NPM_NODE_MODULES_CACHE_PATH
+    expire_in: 1 hour
+    untracked: false

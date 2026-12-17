@@ -1,0 +1,48 @@
+# ============================================================================
+# JAVA MAVEN SERVICE WORKFLOW
+# ============================================================================
+# Complete workflow for Java Maven services (build/test/package/publish)
+#
+# Include this file in your project's .gitlab-ci.yml:
+#
+#   include:
+#     - project: 'group-demo/devsecops-platform/cicd-templates'
+#       file: 'workflows/applications/java-maven-service.yml'
+#
+# This workflow is self-contained and includes all necessary job templates.
+# ============================================================================
+
+stages:
+  - build
+  - test
+  - sast-secret-scan
+  - package
+  - publish
+  - docker-build
+  - container-security
+  - docker-push
+  - provenance
+  - release-bundle
+  - release-bundle-docker
+  - verification
+
+include:
+  - local: 'jobs/utilities/images.yml'
+  - local: 'jobs/jfrog/variables.yml'
+  - local: 'jobs/java/variables.yml'
+  - local: 'jobs/security/security-sast-secret.yml'
+  - local: 'jobs/java/maven-setup.yml'
+  - local: 'jobs/java/maven-build.yml'
+  - local: 'jobs/java/maven-test.yml'
+  - local: 'jobs/java/maven-package.yml'
+  - local: 'jobs/security/provenance.yml'
+  - local: 'jobs/jfrog/jfrog-setup-offline.yml'
+  - local: 'jobs/jfrog/publish-artifact.yml'
+  - local: 'jobs/jfrog/release-bundle.yml'
+
+
+# In this workflow, provenance is generated from packaged artifacts only.
+provenance:
+  needs:
+    - package
+

@@ -1,0 +1,105 @@
+# ============================================================================
+# JFROG CLI OFFLINE SETUP TEMPLATE
+# ============================================================================
+# Purpose: Configure JFrog CLI without downloading from install-cli.jfrog.io.
+#          Uses `jf` already on PATH. devops-tools:5.0.0 includes jf.
+#          There is no object-storage fallback.
+#
+# Required CI/CD variables:
+#   JFROG_URL (platform base URL) and one authentication method:
+#   - OIDC (preferred): extend .jfrog-cli-setup-offline-oidc or declare
+#     id_tokens.JFROG_CLI_OIDC_EXCHANGE_TOKEN_ID with the JFrog audience.
+#     Requires jq and jf with eot support.
+#   - Otherwise: JFROG_USER and JFROG_TOKEN.
+#
+# Optional:
+#   JFROG_ENFORCE_CONNECTIVITY  - true/false
+#   JFROG_OIDC_PROVIDER         - defaults to gitlab-ci-tf
+#   JFROG_PROJECT               - OIDC project (defaults to JFROG_PROJECT_KEY)
+#
+# TLS: install the Artifactory CA into the runner OS trust store
+# (update-ca-certificates). Docker certs.d alone is not enough for jf.
+# ============================================================================
+
+.jfrog-cli-setup-offline:
+  before_script:
+    - |
+      set -euo pipefail
+
+      if ! command -v jf >/dev/null 2>&1; then
+        echo "[ERROR] jf is not on PATH. Use devops-tools:5.0.0 or newer." >&2
+        exit 1
+      fi
+      echo "[INFO] Using jf from runner image: $(command -v jf)"
+      jf --version
+
+      : "${JFROG_URL:?Set JFROG_URL to the JFrog platform base URL}"
+
+      # Prefer an access/identity token. If GitLab stores a password or API key,
+      # Artifactory returns 401 "Token failed verification: parse" — retry as password.
+      _auth_ping() {
+        set +e
+        jf rt ping
+        _PING_EXIT=$?
+        set -e
+      }
+
+      if [ -n "${JFROG_CLI_OIDC_EXCHANGE_TOKEN_ID:-}" ]; then
+        echo "[INFO] Using GitLab OIDC for JFrog"
+        _project="${JFROG_PROJECT:-${JFROG_PROJECT_KEY:-}}"
+        if ! _access_token=$(jf eot "${JFROG_OIDC_PROVIDER:-gitlab-ci-tf}" \
+          --oidc-provider-type=GenericOidc --url="$JFROG_URL" \
+          ${_project:+--project="$_project"} | jq -er '.access_token | strings | select(length > 0)'); then
+          echo "[ERROR] JFrog OIDC exchange failed or returned no access token." >&2
+          exit 1
+        fi
+        jf config add artifactory \
+          --url="$JFROG_URL" \
+          --access-token="$_access_token" \
+          --interactive=false
+        unset _access_token
+      elif [ -n "${JFROG_USER:-}" ] && [ -n "${JFROG_TOKEN:-}" ]; then
+        jf config add artifactory \
+          --url="$JFROG_URL" \
+          --user="$JFROG_USER" \
+          --access-token="$JFROG_TOKEN" \
+          --interactive=false
+      else
+        echo "[ERROR] Request a JFrog GitLab ID token or set both JFROG_USER and JFROG_TOKEN." >&2
+        exit 1
+      fi
+
+      jf config use artifactory
+      _auth_ping
+
+      if [ "$_PING_EXIT" -ne 0 ] && [ -z "${JFROG_CLI_OIDC_EXCHANGE_TOKEN_ID:-}" ]; then
+        echo "[WARN] access-token auth failed; retrying JFROG_TOKEN as password/API key"
+        jf config remove artifactory --quiet 2>/dev/null || true
+        jf config add artifactory \
+          --url="$JFROG_URL" \
+          --user="$JFROG_USER" \
+          --password="$JFROG_TOKEN" \
+          --interactive=false
+        jf config use artifactory
+        _auth_ping
+      fi
+
+      _ENFORCE_CONNECTIVITY="${JFROG_ENFORCE_CONNECTIVITY:-false}"
+      if [ "$_PING_EXIT" -ne 0 ]; then
+        if [ "${_ENFORCE_CONNECTIVITY}" = "true" ]; then
+          echo "[ERROR] JFrog connectivity enforcement is enabled and 'jf rt ping' failed." >&2
+          exit 1
+        fi
+        echo "[WARN] 'jf rt ping' failed; continuing because JFROG_ENFORCE_CONNECTIVITY is not true."
+      else
+        echo "[INFO] JFrog connectivity check passed"
+      fi
+  after_script:
+    - |
+      jf config remove artifactory --quiet 2>/dev/null || true
+
+.jfrog-cli-setup-offline-oidc:
+  extends: .jfrog-cli-setup-offline
+  id_tokens:
+    JFROG_CLI_OIDC_EXCHANGE_TOKEN_ID:
+      aud: jfrog-publish

@@ -1,0 +1,88 @@
+# ============================================================================
+# IMAGES CATALOG
+# ============================================================================
+# Purpose: Centralize all Docker image references used across CI/CD templates.
+#          Keeping images in one place makes it easy to:
+#            - Pin images to a specific digest for reproducible builds
+#            - Swap to a private registry mirror (e.g. Artifactory proxy)
+#            - Upgrade a shared runtime (docker:27 → docker:28) in one edit
+#
+# Usage – include this file BEFORE any job templates:
+#   include:
+#     - local: .gitlab-ci-templates/images.yml
+#     - local: .gitlab-ci-templates/build.yml
+#     ...
+#
+# Override any variable in your root .gitlab-ci.yml variables block or via
+# GitLab CI/CD Settings → Variables to pin/switch an individual image.
+# ============================================================================
+
+variables:
+  # -- Build, Package & Test (Maven) -----------------------------------------
+  JAVA_BUILD_IMAGE:   "artifactory.local.environment-gdc.com.au/docker-trusted-local/maven:3.9-eclipse-temurin-21"
+  JAVA_PACKAGE_IMAGE: "artifactory.local.environment-gdc.com.au/docker-trusted-local/maven:3.9-eclipse-temurin-21"
+  JAVA_TEST_IMAGE:    "artifactory.local.environment-gdc.com.au/docker-trusted-local/maven:3.9-eclipse-temurin-21"
+
+  # -- Build, Test & Publish (.NET CLI) --------------------------------------
+  DOTNET_RESTORE_IMAGE: "mcr.microsoft.com/dotnet/sdk:8.0"
+  DOTNET_BUILD_IMAGE:   "mcr.microsoft.com/dotnet/sdk:8.0"
+  DOTNET_TEST_IMAGE:    "mcr.microsoft.com/dotnet/sdk:8.0"
+  DOTNET_PUBLISH_IMAGE: "mcr.microsoft.com/dotnet/sdk:8.0"
+
+  # -- Build, Test & Publish (MSBuild) ---------------------------------------
+  MSBUILD_RESTORE_IMAGE: "mcr.microsoft.com/dotnet/sdk:8.0"
+  MSBUILD_BUILD_IMAGE:   "mcr.microsoft.com/dotnet/sdk:8.0"
+  MSBUILD_TEST_IMAGE:    "mcr.microsoft.com/dotnet/sdk:8.0"
+  MSBUILD_PUBLISH_IMAGE: "mcr.microsoft.com/dotnet/sdk:8.0"
+
+  # -- Docker CLI & Docker-in-Docker (DinD) ----------------------------------
+  DOCKER_BUILD_IMAGE:        "docker:27"
+  DOCKER_BUILD_DIND_SERVICE: "docker:27-dind"
+  DOCKER_PUSH_IMAGE:         "docker:27"
+  DOCKER_PUSH_DIND_SERVICE:  "docker:27-dind"
+  DOCKER_SIGN_IMAGE:         "docker:27"
+  DOCKER_SIGN_DIND_SERVICE:  "docker:27-dind"
+  VERIFY_IMAGE:              "docker:27"
+  VERIFY_DIND_SERVICE:       "docker:27-dind"
+
+  # -- JFrog CLI & Scanning --------------------------------------------------
+  JFROG_SCAN_IMAGE:           "artifactory.local.environment-gdc.com.au/btp-docker-local/devops-tools:5.0.0"
+  JFROG_RELEASE_BUNDLE_IMAGE: "artifactory.local.environment-gdc.com.au/btp-docker-local/devops-tools:5.0.0"
+  XRAY_SCAN_IMAGE: "artifactory.local.environment-gdc.com.au/btp-docker-local/devops-tools:5.0.0"
+  # -- Provenance ------------------------------------------------------------
+  PROVENANCE_IMAGE: "artifactory.local.environment-gdc.com.au/btp-docker-local/devops-tools:5.0.0"
+
+  # -- Quality & Linting -----------------------------------------------------
+  MEGALINTER_IMAGE: "ghcr.io/oxsecurity/megalinter:v9"
+
+  # -- IaC Security ----------------------------------------------------------
+  CHECKOV_IMAGE: "bridgecrew/checkov:3.2.376"
+
+  # -- Terraform (devops-tools has Terraform CLI >= 1.15) --------------------
+  TERRAFORM_IMAGE: "artifactory.local.environment-gdc.com.au/btp-docker-local/devops-tools:5.0.0"
+
+  # -- Python ---------------------------------------------------------------
+  PYTHON_INSTALL_IMAGE: "python:3.12"
+  PYTHON_LINT_IMAGE: "python:3.12"
+  PYTHON_TEST_IMAGE: "python:3.12"
+  PYTHON_PACKAGE_IMAGE: "python:3.12"
+
+  # -- Node / NPM -----------------------------------------------------------
+  NPM_INSTALL_IMAGE:  "node:20"
+  NPM_BUILD_IMAGE:    "node:20"
+  NPM_TEST_IMAGE:     "node:20"
+  NPM_PUBLISH_IMAGE:  "node:20"
+
+  # -- Packer (Machine Image Builder) ---------------------------------------
+  # cytopia/ansible is a batteries-included image with ansible-lint, jinja2, etc.
+  # hashicorp/packer official image; pin to a minor stream for stability.
+  PACKER_IMAGE:          "artifactory.local.environment-gdc.com.au/btp-docker-local/devops-tools:5.0.0"
+  PACKER_INIT_IMAGE:     "artifactory.local.environment-gdc.com.au/btp-docker-local/devops-tools:5.0.0"
+  PACKER_BUILD_IMAGE:    "artifactory.local.environment-gdc.com.au/btp-docker-local/devops-tools:5.0.0"
+  PACKER_VALIDATE_IMAGE: "artifactory.local.environment-gdc.com.au/btp-docker-local/devops-tools:5.0.0"
+
+  # -- Ansible (Configuration Management) -----------------------------------
+  ANSIBLE_IMAGE:         "artifactory.local.environment-gdc.com.au/btp-docker-local/devops-tools:5.0.0"
+  ANSIBLE_LINT_IMAGE:    "artifactory.local.environment-gdc.com.au/btp-docker-local/devops-tools:5.0.0"
+  ANSIBLE_DEPLOY_IMAGE:  "artifactory.local.environment-gdc.com.au/btp-docker-local/devops-tools:5.0.0"
+

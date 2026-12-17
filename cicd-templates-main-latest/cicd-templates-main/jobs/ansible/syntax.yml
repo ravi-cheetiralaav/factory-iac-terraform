@@ -1,0 +1,64 @@
+# ============================================================================
+# ANSIBLE SYNTAX CHECK TEMPLATE
+# ============================================================================
+# Purpose: Run `ansible-playbook --syntax-check` to catch YAML / Jinja2 /
+#          module-reference errors without connecting to any real hosts.
+#          Fast and safe to run on every branch push.
+#
+# Defaults can be overridden from root .gitlab-ci.yml or GitLab CI/CD variables:
+#   ANSIBLE_IMAGE       - Docker image used for Ansible jobs
+#   ANSIBLE_PLAYBOOK    - Playbook file to syntax-check
+#   ANSIBLE_INVENTORY   - Inventory file or directory
+#   ANSIBLE_VAULT_ENABLED / ANSIBLE_VAULT_PASSWORD_FILE - Vault integration
+# ============================================================================
+
+.ansible-syntax-base:
+  stage: validate
+  image:
+    name: $ANSIBLE_IMAGE
+    entrypoint: [""]
+  tags:
+    - k8s-runner
+    - linux
+  extends: .ansible-setup
+  interruptible: true
+  retry:
+    max: 1
+    when:
+      - runner_system_failure
+      - stuck_or_timeout_failure
+  #before_script:
+   # - !reference [.ansible-setup, before_script]
+
+syntax:ansible:
+  extends: .ansible-syntax-base
+  script:
+    - |
+      set -euo pipefail
+
+      VAULT_OPTS=""
+      if [ "${ANSIBLE_VAULT_ENABLED:-false}" = "true" ] && [ -f "${ANSIBLE_VAULT_PASSWORD_FILE}" ]; then
+        VAULT_OPTS="--vault-password-file ${ANSIBLE_VAULT_PASSWORD_FILE}"
+      fi
+
+      INVENTORY="${ANSIBLE_INVENTORY:-localhost,}"
+      if [ ! -e "$INVENTORY" ]; then
+        INVENTORY="localhost,"
+      fi
+      echo "[INFO] Running ansible-playbook --syntax-check on: ${ANSIBLE_PLAYBOOK}"
+      # community.general.yaml is not on the runner image.
+      if [ "${ANSIBLE_STDOUT_CALLBACK:-}" = "yaml" ] || [ -z "${ANSIBLE_STDOUT_CALLBACK:-}" ]; then
+        unset ANSIBLE_STDOUT_CALLBACK
+      fi
+      ansible-playbook \
+        --syntax-check \
+        --inventory "${INVENTORY}" \
+        $VAULT_OPTS \
+        "${ANSIBLE_PLAYBOOK}"
+
+      echo "[INFO] Syntax check passed."
+  rules:
+    - if: $CI_COMMIT_BRANCH
+      exists:
+        - "**/*.yml"
+        - "**/*.yaml"

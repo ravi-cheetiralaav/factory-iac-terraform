@@ -1,0 +1,35 @@
+# ============================================================================
+# CRANE SETUP
+# ============================================================================
+# Docker intake pushes a saved image tar with crane. The binary is on
+# devops-tools:5.0.0. There is no download fallback.
+# Runs only when INGEST_PACKAGE_TYPE=docker.
+# ============================================================================
+
+.crane-setup:
+  script: |
+    set -euo pipefail
+    if [ "${INGEST_PACKAGE_TYPE:-}" != "docker" ]; then
+      echo "[INFO] Skipping crane setup (INGEST_PACKAGE_TYPE=${INGEST_PACKAGE_TYPE:-unset})"
+    else
+      if ! command -v crane >/dev/null 2>&1; then
+        echo "[ERROR] crane is not on PATH. Use devops-tools:5.0.0 or newer." >&2
+        exit 1
+      fi
+      echo "[INFO] Using crane: $(command -v crane)"
+      crane version
+      host="${JFROG_URL:-}"
+      host="${host#https://}"
+      host="${host#http://}"
+      host="${host%%/*}"
+      if [ -z "${host}" ]; then
+        echo "[ERROR] JFROG_URL is required for crane login." >&2
+        exit 1
+      fi
+      if [ "${JFROG_URL#http://}" != "${JFROG_URL}" ]; then
+        printf '%s' "${JFROG_TOKEN}" | crane auth login "${host}" -u "${JFROG_USER}" --password-stdin --insecure
+      else
+        printf '%s' "${JFROG_TOKEN}" | crane auth login "${host}" -u "${JFROG_USER}" --password-stdin
+      fi
+      echo "[INFO] crane logged in to ${host}"
+    fi

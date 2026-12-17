@@ -1,0 +1,53 @@
+# ============================================================================
+# TERRAFORM MODULE WORKFLOW
+# ============================================================================
+# Lightweight CI workflow for Terraform modules (no plan/apply/release/upload).
+# Runs format checks, provider validation, and security scanning only.
+# Suitable for reusable module repositories where deployment is out of scope.
+#
+# Include this file in your module project's .gitlab-ci.yml:
+#
+#   include:
+#     - project: 'gcp-official/devsecops-platform/cicd-templates'
+#       file: 'gitlab-platform-templates/workflows/infrastructure/terraform-module.yml'
+#
+# Optional overrides (set in your .gitlab-ci.yml variables block):
+#
+#   variables:
+#     TF_ROOT: "."                  # Root directory containing .tf files
+#     CHECKOV_OPTS: "--compact"     # Extra Checkov CLI arguments
+#
+# ============================================================================
+
+stages:
+  - prepare
+  - quality
+  - validate
+  - security
+
+include:
+  - project: 'gcp-official/devsecops-platform/cicd-templates'
+    file: 'jobs/utilities/images.yml'
+  - project: 'gcp-official/devsecops-platform/cicd-templates'
+    file: 'jobs/terraform/variables.yml'
+  - project: 'gcp-official/devsecops-platform/cicd-templates'
+    file: 'jobs/terraform/setup.yml'
+  - project: 'gcp-official/devsecops-platform/cicd-templates'
+    file: 'jobs/terraform/fmt.yml'
+  - project: 'gcp-official/devsecops-platform/cicd-templates'
+    file: 'jobs/terraform/validate.yml'
+  - project: 'gcp-official/devsecops-platform/cicd-templates'
+    file: 'jobs/security/checkov.yml'
+
+# fmt and setup run in parallel during prepare/quality stages.
+validate:terraform:
+  needs:
+    - job: fmt:terraform
+    - job: terraform:setup
+      artifacts: true
+      optional: true
+
+# Security scan runs after validate completes.
+security:checkov:
+  needs:
+    - job: validate:terraform

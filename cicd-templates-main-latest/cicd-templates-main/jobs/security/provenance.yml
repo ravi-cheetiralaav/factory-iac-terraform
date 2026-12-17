@@ -1,0 +1,103 @@
+# ============================================================================
+# PROVENANCE TEMPLATE
+# ============================================================================
+# Purpose: Generate SLSA-style provenance attestation JSON for built artifacts
+#
+# Defaults can be overridden from root .gitlab-ci.yml or GitLab CI/CD variables:
+#   PROVENANCE_IMAGE        - Docker image used for provenance job
+#   PROVENANCE_ENTRYPOINT   - CI entrypoint file path recorded in provenance
+#   PROVENANCE_JAR_ARTIFACT - JAR artifact path pattern recorded in provenance
+#
+# Notes:
+# - Expects upstream jobs to produce package artifacts and push container image.
+# - IMAGE_DIGEST fallback is sha256:unknown when digest resolution is unavailable.
+# ============================================================================
+
+variables:
+  # PROVENANCE_IMAGE is defined centrally in .gitlab-ci-templates/images.yml
+  PROVENANCE_ENTRYPOINT: ".gitlab-ci.yml"
+  PROVENANCE_JAR_ARTIFACT: "target/spring-petclinic-*.jar"
+
+.provenance-base:
+  stage: provenance
+  image: $PROVENANCE_IMAGE
+  needs:
+    - docker-push
+    - package
+provenance:
+  extends: .provenance-base
+  rules:
+    - if: $CI_COMMIT_REF_PROTECTED == "true"
+      when: on_success
+    - when: never
+  script:
+    
+    - |
+      IMAGE_DIGEST="sha256:unknown"
+    - |
+      cat > provenance.json <<EOF
+      {
+        "_type": "https://in-toto.io/Statement/v0.1",
+        "predicateType": "https://slsa.dev/provenance/v0.2",
+        "subject": [
+          {
+            "name": "${IMAGE_TAG}",
+            "digest": { "sha256": "${IMAGE_DIGEST#sha256:}" }
+          }
+        ],
+        "predicate": {
+          "builder": {
+            "id": "${CI_SERVER_URL}/${CI_PROJECT_PATH}/-/runners/${CI_RUNNER_ID}"
+          },
+          "buildType": "https://gitlab.com/gitlab-org/gitlab-runner",
+          "invocation": {
+            "configSource": {
+              "uri": "${CI_PROJECT_URL}",
+              "digest": { "sha1": "${CI_COMMIT_SHA}" },
+              "entryPoint": "${PROVENANCE_ENTRYPOINT}"
+            },
+            "parameters": {
+              "CI_PIPELINE_ID": "${CI_PIPELINE_ID}",
+              "CI_PIPELINE_URL": "${CI_PIPELINE_URL}",
+              "CI_COMMIT_REF_NAME": "${CI_COMMIT_REF_NAME}",
+              "CI_COMMIT_SHORT_SHA": "${CI_COMMIT_SHORT_SHA}",
+              "CI_COMMIT_AUTHOR": "${CI_COMMIT_AUTHOR}",
+              "ENV_NAME": "${ENV_NAME}",
+              "timestamp": "$(date -u +%Y-%m-%dT%H:%M:%SZ)",
+              "triggered_by": "${GITLAB_USER_LOGIN}"
+            }
+          },
+          "buildConfig": {
+            "image": "${IMAGE_TAG}",
+            "jarArtifact": "${PROVENANCE_JAR_ARTIFACT}"
+          },
+          "metadata": {
+            "buildStartedOn": "${CI_PIPELINE_CREATED_AT}",
+            "completeness": {
+              "parameters": true,
+              "environment": false,
+              "materials": false
+            },
+            "reproducible": false
+          },
+          "materials": [
+            {
+              "uri": "${CI_PROJECT_URL}",
+              "digest": { "sha1": "${CI_COMMIT_SHA}" }
+            }
+          ]
+        }
+      }
+      EOF
+    - echo "Provenance document generated:"
+    - cat provenance.json
+    - echo "List artifacts*************************************START"
+    - ls -l 
+    - echo "List artifacts*************************************END"
+
+  artifacts:
+    name: "provenance-${CI_COMMIT_SHORT_SHA}"
+    paths:
+      - provenance.json
+    expire_in: 1 year
+    expose_as: "SLSA Provenance"

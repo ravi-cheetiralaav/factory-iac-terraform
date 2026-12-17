@@ -1,0 +1,54 @@
+# ============================================================================
+# PACKER VARIABLES
+# ============================================================================
+
+variables:
+  PACKER_IMAGE: "australia-southeast1-docker.pkg.dev/dgip-gcpbl-devsecops-0/gitlab-runner/devops-tools:2.0.0"
+  PACKER_ROOT: "packer"
+  PACKER_TEMPLATE_DIR: "packer/templates"
+  PACKER_ANSIBLE_DIR: "$PACKER_ROOT/ansible"
+  PACKER_VAR_FILE: ""
+  PACKER_CACHE_KEY: "$CI_COMMIT_REF_SLUG"
+
+  # true: golden-image defaults (settings yaml, -only, image_name). packer-service.yml sets false.
+  PACKER_USE_IMAGE_SETTINGS: "true"
+  # Consumer inputs. settings file, image prefix, and manifest name are derived in .packer-os-setup.
+  OS_TYPE: "linux"
+  ENVIRONMENT: "sandbox"
+  OS_VERSION: ""
+  # Optional overrides. Leave empty to derive from OS_TYPE, ENVIRONMENT, and OS_VERSION.
+  PACKER_SETTINGS_DIR: ""
+  PACKER_SETTINGS_LINUX: ""
+  PACKER_SETTINGS_WINDOWS: ""
+  PACKER_ONLY_LINUX: "image-build.googlecompute.linux"
+  PACKER_ONLY_WINDOWS: "image-build.googlecompute.windows"
+  PACKER_IMAGE_PREFIX_LINUX: ""
+  PACKER_IMAGE_PREFIX_WINDOWS: ""
+
+  PACKER_INIT_OPTS: "-upgrade=false"
+  PACKER_FMT_OPTS: "-check -diff"
+  PACKER_FMT_RECURSIVE: "true"
+  PACKER_VALIDATE_OPTS: ""
+  PACKER_VALIDATE_WARN_UNDECLARED_VAR: "false"
+
+  PACKER_BUILD_OPTS: ""
+  PACKER_ON_ERROR: "cleanup"
+  PACKER_DEBUG: "false"
+  PACKER_FORCE: "false"
+  PACKER_PARALLEL_BUILDS: "-1"
+
+  # Empty or packer-manifest.json: .packer-os-setup sets manifest-${IMAGE_NAME_PREFIX}.json.
+  # Any other value is kept as an explicit override.
+  PACKER_MANIFEST_FILE: "packer-manifest.json"
+  PACKER_BUILD_DOTENV: "packer-build.env"
+  PACKER_PLUGIN_PATH: "$CI_PROJECT_DIR/.packer/plugins"
+  PACKER_PLUGIN_REPO: "c-packer-plugin-local"
+  PACKER_PLUGIN_ZIP: "packer_plugins.zip"
+
+  PACKER_CHECKOV_FRAMEWORK: "secrets,ansible,yaml"
+  PACKER_CHECKOV_SOFT_FAIL: "true"
+
+  CHECKOV_IMAGE: "australia-southeast1-docker.pkg.dev/dgip-gcpbl-devsecops-0/gitlab-runner/devops-tools:2.0.0"
+  CHECKOV_TARGET_DIR: "$PACKER_ROOT"
+  CHECKOV_DOWNLOAD_EXTERNAL_MODULES: "false"
+  CHECKOV_SOFT_FAIL: "true"

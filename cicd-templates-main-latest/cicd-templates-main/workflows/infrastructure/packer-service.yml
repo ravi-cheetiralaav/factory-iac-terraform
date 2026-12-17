@@ -1,0 +1,124 @@
+# ============================================================================
+# PACKER WORKFLOW
+# ============================================================================
+# Runs the consumer's Packer code: fmt, validate, build.
+# Any builder the HCL defines (GCE image, container, AMI, or another).
+# Does not add settings_file, image_name, or -only.
+#
+# An image hardened by an Ansible provisioner uses packer-ansible-image.yml.
+# That workflow adds the playbook checks and the GCE settings defaults.
+#
+# Default directory (override if the HCL lives somewhere else):
+#
+#   packer/templates/               PACKER_TEMPLATE_DIR
+#
+#   variables:
+#     PACKER_TEMPLATE_DIR: "packer/templates"
+#     JFROG_URL: "http://10.0.0.31"
+#     JFROG_REPO: "c-generic-dev-local"   # used only when a manifest JSON exists
+#
+#   include:
+#     - project: 'gcp-official/devsecops-platform/cicd-templates'
+#       file: 'workflows/infrastructure/packer-service.yml'
+#
+# Optional: PACKER_VAR_FILE, PACKER_BUILD_ARGS, PACKER_MANIFEST_FILE.
+# Image: devops-tools:2.0.0, tags k8s + linux.
+# Plugins: JFrog c-packer-plugin-local (no packer init against GitHub).
+# ============================================================================
+
+stages:
+  - prepare
+  - quality
+  - validate
+  - security
+  - build
+  - publish
+
+include:
+  - local: jobs/utilities/images.yml
+  - local: jobs/packer/variables.yml
+  - local: jobs/jfrog/jfrog-setup.yml
+  - local: jobs/jfrog/jfrog-setup-offline.yml
+  - local: jobs/packer/setup.yml
+  - local: jobs/packer/init.yml
+  - local: jobs/packer/fmt.yml
+  - local: jobs/packer/validate.yml
+  - local: jobs/security/checkov.yml
+  - local: jobs/packer/build.yml
+  - local: jobs/jfrog/publish-artifact.yml
+
+variables:
+  PACKER_USE_IMAGE_SETTINGS: "false"
+  PACKER_CHECKOV_FRAMEWORK: "secrets,yaml"
+
+fmt:packer:
+  needs: []
+
+init:packer:
+  needs: []
+
+validate:packer:
+  needs:
+    - job: fmt:packer
+    - job: init:packer
+
+security:checkov:
+  tags:
+    - k8s
+    - linux
+  variables:
+    CHECKOV_TARGET_DIR: "$PACKER_ROOT"
+    CHECKOV_FRAMEWORK: "$PACKER_CHECKOV_FRAMEWORK"
+    CHECKOV_SOFT_FAIL: "$PACKER_CHECKOV_SOFT_FAIL"
+  needs:
+    - job: validate:packer
+  rules:
+    - if: $CI_COMMIT_BRANCH
+      exists:
+        - "**/*.pkr.hcl"
+
+build:packer:
+  needs:
+    - job: validate:packer
+    - job: security:checkov
+      optional: true
+
+# Included template job uploads whatever JFROG_ARTIFACT_GLOB points at.
+# This workflow publishes only the Packer manifest JSON.
+jfrog-publish-artifact:
+  rules:
+    - when: never
+
+publish:packer-manifest:
+  extends: .jfrog-publish-artifact-base
+  image:
+    name: $PACKER_IMAGE
+    entrypoint: [""]
+  tags:
+    - k8s
+    - linux
+  needs:
+    - job: build:packer
+      artifacts: true
+  rules:
+    - if: '$CI_COMMIT_REF_PROTECTED == "true" && $JFROG_URL && $JFROG_USER && $JFROG_TOKEN && $JFROG_REPO'
+  variables:
+    JFROG_ARTIFACT_GLOB: "$PACKER_ROOT/$PACKER_MANIFEST_FILE"
+    JFROG_TARGET_PATH: "$JFROG_REPO/$CI_PROJECT_NAME/$CI_PIPELINE_ID/"
+    JFROG_SKIP_MISSING_ARTIFACT: "true"
+  script:
+    - !reference [jfrog-publish-artifact, script]
+  before_script:
+    - |
+      if [ ! -f "${PACKER_ROOT}/${PACKER_MANIFEST_FILE}" ]; then
+        echo "[INFO] No ${PACKER_ROOT}/${PACKER_MANIFEST_FILE}. Publish will be skipped."
+      fi
+      if [ -z "${JFROG_REPO:-}" ]; then
+        echo "[ERROR] Set JFROG_REPO to the generic Artifactory repo for the Packer manifest." >&2
+        exit 1
+      fi
+      if ! command -v jf >/dev/null 2>&1; then
+        echo "[ERROR] jf CLI is required on the runner image." >&2
+        exit 1
+      fi
+    - !reference [.jfrog-cli-setup-offline, before_script]

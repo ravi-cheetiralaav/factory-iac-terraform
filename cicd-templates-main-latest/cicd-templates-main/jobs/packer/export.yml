@@ -1,0 +1,29 @@
+# ============================================================================
+# PACKER EXPORT
+# ============================================================================
+# Optional. Runs the consumer export script (e.g. scripts/export-image.sh).
+# ============================================================================
+
+export:packer:
+  extends: .packer-job-base
+  stage: export
+  interruptible: false
+  timeout: 1h
+  needs:
+    - job: build:packer
+  before_script:
+    - !reference [.packer-os-setup, before_script]
+  script:
+    - |
+      set -euo pipefail
+      if [ -z "${PACKER_EXPORT_SCRIPT:-}" ] || [ ! -f "${PACKER_EXPORT_SCRIPT}" ]; then
+        echo "[ERROR] Set PACKER_EXPORT_SCRIPT to an existing script." >&2
+        exit 1
+      fi
+      echo "[INFO] Running ${PACKER_EXPORT_SCRIPT}"
+      bash "${PACKER_EXPORT_SCRIPT}"
+  allow_failure: true
+  rules:
+    - if: '$CI_COMMIT_BRANCH && $PACKER_EXPORT_SCRIPT'
+      when: manual
+    - when: never
