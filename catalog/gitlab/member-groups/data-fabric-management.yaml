@@ -4,3 +4,25 @@ members:
     access_level: owner
   - username: ravi.cheetirala-l
     access_level: owner
+  - username: adrian.cioanca-l
+    access_level: developer
+  - username: aobo.song-l
+    access_level: developer
+  - username: george.simonidis-l
+    access_level: developer
+  - username: k.r.sekhar-l
+    access_level: developer
+  - username: lucas.williamson-l
+    access_level: developer
+  - username: madeline.m.enseleit-l
+    access_level: developer
+  - username: michelle.ciavarella-l
+    access_level: developer
+  - username: rajesh.rogennagari-l
+    access_level: developer
+  - username: sam.j.ridley-l
+    access_level: developer
+  - username: taran.vardon-l
+    access_level: developer
+  - username: zeerak.ahmed-l
+    access_level: developer

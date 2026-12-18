@@ -8,6 +8,11 @@ aditi.kalta-l:
   email: aditi.kalta-l@lab01.local
   password_ref: initial
   is_admin: false
+adrian.cioanca-l:
+  name: adrian.cioanca-l
+  email: adrian.cioanca-l@lab01.local
+  password_ref: initial
+  is_admin: false
 ajay.parasher-l:
   name: ajay.parasher-l
   email: ajay.parasher-l@lab01.local
@@ -31,6 +36,11 @@ anish.b.abraham-l:
 anthony.layoun-l:
   name: anthony.layoun-l
   email: anthony.layoun-l@lab01.local
+  password_ref: initial
+  is_admin: false
+aobo.song-l:
+  name: aobo.song-l
+  email: aobo.song-l@lab01.local
   password_ref: initial
   is_admin: false
 arun.gaddam-l:
@@ -81,6 +91,11 @@ deanne.m.regulacion-l:
 gaurav.b.kashyap-l:
   name: gaurav.b.kashyap-l
   email: gaurav.b.kashyap-l@lab01.local
+  password_ref: initial
+  is_admin: false
+george.simonidis-l:
+  name: george.simonidis-l
+  email: george.simonidis-l@lab01.local
   password_ref: initial
   is_admin: false
 grant.palmer-l:
@@ -148,6 +163,11 @@ justin.isaac-l:
   email: justin.isaac-l@lab01.local
   password_ref: initial
   is_admin: false
+k.r.sekhar-l:
+  name: k.r.sekhar-l
+  email: k.r.sekhar-l@lab01.local
+  password_ref: initial
+  is_admin: false
 kevin.co-l:
   name: kevin.co-l
   email: kevin.co-l@lab01.local
@@ -161,6 +181,11 @@ kevin.soch-l:
 laurence.a.yip-l:
   name: laurence.a.yip-l
   email: laurence.a.yip-l@lab01.local
+  password_ref: initial
+  is_admin: false
+lucas.williamson-l:
+  name: lucas.williamson-l
+  email: lucas.williamson-l@lab01.local
   password_ref: initial
   is_admin: false
 ludwik.jedrzejowski-l:
@@ -178,9 +203,19 @@ m.m.rahinuzzaman-l:
   email: m.m.rahinuzzaman-l@lab01.local
   password_ref: initial
   is_admin: false
+madeline.m.enseleit-l:
+  name: madeline.m.enseleit-l
+  email: madeline.m.enseleit-l@lab01.local
+  password_ref: initial
+  is_admin: false
 martin.dempster-l:
   name: martin.dempster-l
   email: martin.dempster-l@lab01.local
+  password_ref: initial
+  is_admin: false
+michelle.ciavarella-l:
+  name: michelle.ciavarella-l
+  email: michelle.ciavarella-l@lab01.local
   password_ref: initial
   is_admin: false
 minhas.dari-l:
@@ -201,6 +236,11 @@ prakash.k.indorkar-l:
 pramod.by.kumar-l:
   name: pramod.by.kumar-l
   email: pramod.by.kumar-l@lab01.local
+  password_ref: initial
+  is_admin: false
+rajesh.rogennagari-l:
+  name: rajesh.rogennagari-l
+  email: rajesh.rogennagari-l@lab01.local
   password_ref: initial
   is_admin: false
 rao.vallabhapurapu-l:
@@ -243,6 +283,11 @@ s.movva-l:
   email: s.movva-l@lab01.local
   password_ref: initial
   is_admin: false
+sam.j.ridley-l:
+  name: sam.j.ridley-l
+  email: sam.j.ridley-l@lab01.local
+  password_ref: initial
+  is_admin: false
 sasidhara.b.navuluri-l:
   name: sasidhara.b.navuluri-l
   email: sasidhara.b.navuluri-l@lab01.local
@@ -273,6 +318,11 @@ surendra.babu.yerra-l:
   email: surendra.babu.yerra-l@lab01.local
   password_ref: initial
   is_admin: false
+taran.vardon-l:
+  name: taran.vardon-l
+  email: taran.vardon-l@lab01.local
+  password_ref: initial
+  is_admin: false
 tom.willis-l:
   name: tom.willis-l
   email: tom.willis-l@lab01.local
@@ -286,5 +336,10 @@ troy.a.tapp-l:
 venkata.p.chilukuri-l:
   name: venkata.p.chilukuri-l
   email: venkata.p.chilukuri-l@lab01.local
+  password_ref: initial
+  is_admin: false
+zeerak.ahmed-l:
+  name: zeerak.ahmed-l
+  email: zeerak.ahmed-l@lab01.local
   password_ref: initial
   is_admin: false
